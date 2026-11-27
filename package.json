@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev:api": "npm --workspace apps/api run dev",
+    "dev:mobile": "npm --workspace apps/mobile run start",
+    "test": "npm --workspaces --if-present run test",
+    "lint": "npm --workspaces --if-present run lint"
+  },
+  "engines": { "node": ">=20" }
+}
