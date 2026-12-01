@@ -6,7 +6,16 @@ type Launch = {
   name: string;
   symbol: string;
   launchedAt: string;
-  risk: { level: 'unknown' | 'low' | 'medium' | 'high'; score: number | null; confidence: 'low' | 'medium' | 'high'; reasons: string[] };
+  risk: {
+    level: 'unknown' | 'low' | 'medium' | 'high';
+    score: number | null;
+    scoreType: 'quality';
+    confidence: 'low' | 'medium' | 'high';
+    coveragePct: number;
+    eligible: boolean;
+    reasons: string[];
+    blockers: string[];
+  };
 };
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3001';
@@ -20,12 +29,12 @@ export default function App() {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch(`${API_URL}/v1/launches`);
+      const response = await fetch(`${API_URL}/v1/launches?limit=20`);
       if (!response.ok) throw new Error(`API returned HTTP ${response.status}`);
       const payload = await response.json() as { data: Launch[] };
       setLaunches(payload.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load launches');
+      setError(err instanceof Error ? err.message : 'Could not load qualified launches');
     } finally {
       setLoading(false);
     }
@@ -33,18 +42,19 @@ export default function App() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const riskColor = (level: Launch['risk']['level']) => level === 'high' ? '#fb7185' : level === 'medium' ? '#fbbf24' : level === 'low' ? '#34d399' : '#a1a1aa';
-
   return (
     <SafeAreaView style={styles.screen}>
       <StatusBar barStyle="light-content" />
       <View style={styles.header}>
         <Text style={styles.eyebrow}>SOLANA TOKEN MONITOR</Text>
         <Text style={styles.title}>RugGuard</Text>
-        <Text style={styles.subtitle}>Spot risk signals before you trade.</Text>
+        <Text style={styles.subtitle}>Only evidence-qualified launches. No unfiltered token feed.</Text>
       </View>
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Recent launches</Text>
+        <View>
+          <Text style={styles.sectionTitle}>Qualified picks</Text>
+          <Text style={styles.sectionHint}>RugGuard quality score: 70–99/100</Text>
+        </View>
         <Pressable onPress={() => void load()}><Text style={styles.refresh}>Refresh</Text></Pressable>
       </View>
       {loading ? <ActivityIndicator color="#8b9cff" style={styles.loader} /> : error ? (
@@ -54,20 +64,29 @@ export default function App() {
           data={launches}
           keyExtractor={(item) => item.mint}
           contentContainerStyle={styles.list}
-          ListEmptyComponent={<Text style={styles.hint}>No launches yet.</Text>}
+          ListEmptyComponent={
+            <View style={styles.notice}>
+              <Text style={styles.emptyTitle}>No qualified picks yet</Text>
+              <Text style={styles.hint}>RugGuard only displays tokens after critical checks are verified and the quality score reaches 70. It will not lower the standard just to fill the feed.</Text>
+            </View>
+          }
           renderItem={({ item }) => (
             <View style={styles.card}>
               <View style={styles.tokenRow}>
                 <View><Text style={styles.tokenName}>{item.name}</Text><Text style={styles.symbol}>{item.symbol}</Text></View>
-                <View style={styles.score}><Text style={[styles.risk, { color: riskColor(item.risk.level) }]}>{item.risk.level.toUpperCase()}</Text><Text style={styles.scoreText}>{item.risk.score === null ? 'Not scored' : `${item.risk.score}/100`}</Text></View>
+                <View style={styles.score}>
+                  <Text style={styles.qualityLabel}>QUALITY</Text>
+                  <Text style={styles.scoreText}>{item.risk.score}/100</Text>
+                </View>
               </View>
               <Text style={styles.reason}>{item.risk.reasons.join(' · ')}</Text>
+              <Text style={styles.coverage}>Evidence coverage: {item.risk.coveragePct}% · Confidence: {item.risk.confidence}</Text>
               <Text style={styles.mint} numberOfLines={1}>{item.mint}</Text>
             </View>
           )}
         />
       )}
-      <Text style={styles.disclaimer}>Risk signals are informational, not financial advice. No score guarantees safety.</Text>
+      <Text style={styles.disclaimer}>A quality score is not a probability or guarantee of being rug-free. Always verify independently.</Text>
     </SafeAreaView>
   );
 }
@@ -80,6 +99,7 @@ const styles = StyleSheet.create({
   subtitle: { color: '#9ca3b5', fontSize: 14, marginTop: 6 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
   sectionTitle: { color: '#f8fafc', fontSize: 18, fontWeight: '700' },
+  sectionHint: { color: '#9ca3b5', fontSize: 11, marginTop: 4 },
   refresh: { color: '#a5b4fc', fontWeight: '600' },
   loader: { marginTop: 48 },
   list: { gap: 12, paddingBottom: 20 },
@@ -88,12 +108,14 @@ const styles = StyleSheet.create({
   tokenName: { color: '#f8fafc', fontSize: 16, fontWeight: '700' },
   symbol: { color: '#9ca3b5', marginTop: 3 },
   score: { alignItems: 'flex-end' },
-  risk: { fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  scoreText: { color: '#cbd5e1', marginTop: 4, fontSize: 12 },
+  qualityLabel: { color: '#34d399', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  scoreText: { color: '#f8fafc', marginTop: 4, fontSize: 17, fontWeight: '800' },
   reason: { color: '#cbd5e1', marginTop: 14, fontSize: 13 },
+  coverage: { color: '#9ca3b5', fontSize: 11, marginTop: 8 },
   mint: { color: '#64748b', fontSize: 10, marginTop: 12 },
   notice: { backgroundColor: '#151d31', borderRadius: 14, padding: 16 },
   error: { color: '#fda4af' },
-  hint: { color: '#9ca3b5', marginTop: 8 },
+  emptyTitle: { color: '#f8fafc', fontWeight: '700' },
+  hint: { color: '#9ca3b5', marginTop: 8, lineHeight: 19 },
   disclaimer: { color: '#64748b', fontSize: 11, textAlign: 'center', paddingVertical: 14 }
 });
