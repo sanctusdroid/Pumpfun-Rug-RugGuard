@@ -136,3 +136,52 @@ test('rejects parsed token-account data when the outer account owner is not the 
   const result = await collectSolanaRiskFeatures(rpc, { mint, bondingCurve: curveAddress, programId });
   assert.equal(result.holderConcentrationPct, null);
 });
+
+function bondingCurveAccount(options: { owner?: string; realSol?: bigint; realTokens?: bigint; supply?: bigint; complete?: boolean; discriminator?: number[] } = {}) {
+  const data = Buffer.alloc(81);
+  data.set(options.discriminator ?? [23, 183, 248, 55, 96, 216, 172, 96], 0);
+  data.writeBigUInt64LE(options.realTokens ?? 500n, 24);
+  data.writeBigUInt64LE(options.realSol ?? 2_000_000_000n, 32);
+  data.writeBigUInt64LE(options.supply ?? 1000n, 40);
+  data.writeUInt8(options.complete ? 1 : 0, 48);
+  return { owner: options.owner ?? programId, executable: false, lamports: 1_000_000, data: [data.toString('base64'), 'base64'] };
+}
+
+test('verifies positive live Pump bonding-curve reserves as liquidity evidence', async () => {
+  const rpc = new MockRpc((method, params) => {
+    if (method === 'getAccountInfo') return params[0] === mint ? mintAccount() : bondingCurveAccount();
+    if (method === 'getTokenSupply') return { amount: '1000' };
+    return null;
+  });
+  const result = await collectSolanaRiskFeatures(rpc, { mint, bondingCurve: curveAddress, programId });
+  assert.equal(result.liquidityEvidenceVerified, true);
+});
+
+test('does not mark an empty or completed bonding curve as verified liquidity', async () => {
+  for (const curveState of [bondingCurveAccount({ realSol: 0n }), bondingCurveAccount({ complete: true })]) {
+    const rpc = new MockRpc((method, params) => {
+      if (method === 'getAccountInfo') return params[0] === mint ? mintAccount() : curveState;
+      if (method === 'getTokenSupply') return { amount: '1000' };
+      return null;
+    });
+    const result = await collectSolanaRiskFeatures(rpc, { mint, bondingCurve: curveAddress, programId });
+    assert.equal(result.liquidityEvidenceVerified, false);
+  }
+});
+
+test('keeps liquidity unknown for wrong-owner, malformed, or supply-mismatched curve accounts', async () => {
+  const invalidCurves = [
+    bondingCurveAccount({ owner: '11111111111111111111111111111111' }),
+    bondingCurveAccount({ discriminator: [0, 0, 0, 0, 0, 0, 0, 0] }),
+    bondingCurveAccount({ supply: 999n })
+  ];
+  for (const curveState of invalidCurves) {
+    const rpc = new MockRpc((method, params) => {
+      if (method === 'getAccountInfo') return params[0] === mint ? mintAccount() : curveState;
+      if (method === 'getTokenSupply') return { amount: '1000' };
+      return null;
+    });
+    const result = await collectSolanaRiskFeatures(rpc, { mint, bondingCurve: curveAddress, programId });
+    assert.equal(result.liquidityEvidenceVerified, null);
+  }
+});
