@@ -114,7 +114,8 @@ test('rounds holder concentration upward so values just above 35% cannot pass th
     ];
     if (method === 'getMultipleAccounts') return [
       tokenAccount('WalletA11111111111111111111111111111111'),
-      tokenAccount('WalletB11111111111111111111111111111111')
+      tokenAccount('WalletB11111111111111111111111111111111'),
+      tokenAccount('WalletC11111111111111111111111111111111')
     ];
     return null;
   });
