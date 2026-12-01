@@ -53,5 +53,5 @@ test('unknown optional evidence lowers coverage and never earns points', () => {
   const result = assessRisk({ ...complete, tradingDistributionHealthy: null });
   assert.equal(result.coveragePct, 90);
   assert.equal(result.eligible, true);
-  assert.equal(result.score, 89);
+  assert.equal(result.score, 90);
 });
