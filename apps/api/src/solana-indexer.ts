@@ -1,5 +1,6 @@
 import { findPumpCreateEvents, PUMP_PROGRAM_ID } from './pump-event.js';
 import type { Pool } from 'pg';
+import { assessAndPersistLaunch, SolanaEvidenceRpc } from './solana-evidence.js';
 
 interface IndexerConfig {
   httpUrl: string;
@@ -25,10 +26,12 @@ export class PumpLaunchIndexer {
   private readonly inFlight = new Set<string>();
   private readonly programId: string;
   private readonly commitment: 'confirmed' | 'finalized';
+  private readonly evidenceRpc: SolanaEvidenceRpc;
 
   constructor(private readonly pool: Pool, private readonly config: IndexerConfig) {
     this.programId = config.programId ?? PUMP_PROGRAM_ID;
     this.commitment = config.commitment ?? 'confirmed';
+    this.evidenceRpc = new SolanaEvidenceRpc(config.httpUrl);
   }
 
   start(): void {
@@ -124,6 +127,15 @@ export class PumpLaunchIndexer {
             JSON.stringify({ trailingDataBase64: event.trailingDataBase64 })
           ]
         );
+        try {
+          await assessAndPersistLaunch(this.pool, this.evidenceRpc, {
+            mint: event.mint,
+            bondingCurve: event.bondingCurve,
+            programId: this.programId
+          });
+        } catch (error) {
+          console.error(`Failed to persist risk evidence for ${event.mint}:`, error);
+        }
       }
     } finally {
       this.inFlight.delete(signature);
