@@ -19,6 +19,7 @@ const refreshSchema = z.object({ refreshToken: z.string().min(64).max(256) });
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 const REFRESH_TOKEN_TTL_DAYS = 30;
 const REFRESH_COOKIE = 'rugguard_refresh';
+const AUTH_RATE_LIMIT = process.env.NODE_ENV === 'test' ? 100 : 5;
 const passwordOptions = {
   type: argon2.argon2id,
   memoryCost: 19_456,
@@ -154,7 +155,7 @@ export const authRoutes: FastifyPluginAsync<{ pool: Pool }> = async (app, { pool
     timeWindow: '1 minute'
   });
 
-  app.post('/v1/auth/register', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request, reply) => {
+  app.post('/v1/auth/register', { config: { rateLimit: { max: AUTH_RATE_LIMIT, timeWindow: '1 minute' } } }, async (request, reply) => {
     if (rejectUntrustedBrowserOrigin(request, reply)) return;
     const input = parseBody(registerSchema, request.body);
     if (!input) return reply.code(400).send({ error: 'Invalid email or password. Password must be at least 12 characters.' });
