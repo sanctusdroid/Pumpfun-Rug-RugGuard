@@ -40,6 +40,10 @@ Authentication is an account-security feature, not a paid tier. There is no bill
 | POST | `/v1/auth/logout` | Public with refresh token |
 | GET | `/v1/auth/me` | Bearer access token |
 
+## Integration tests
+
+The API integration suite is in `apps/api/test/auth.integration.test.ts`. It runs against a disposable PostgreSQL database, applies the auth migration, and exercises registration, password hashing, duplicate accounts, login, protected profile access, refresh rotation and replay detection, logout, and registration rollback. GitHub Actions provisions PostgreSQL 16 for every relevant pull request run. To run locally, set `DATABASE_URL` to a dedicated disposable test database and set `JWT_ACCESS_SECRET` to a random value of at least 32 bytes, then run `npm install` and `npm test` from the repository root. The test suite truncates `users` and `auth_sessions`; never point it at a production or shared database.
+
 ## Setup
 
 1. Create a PostgreSQL database.
