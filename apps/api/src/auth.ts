@@ -99,12 +99,14 @@ export const authRoutes: FastifyPluginAsync<{ pool: Pool }> = async (app, { pool
     const passwordHash = await argon2.hash(input.password, passwordOptions);
     const client = await pool.connect();
     try {
+      // Create the account and its first refresh session atomically. If either
+      // insert or token creation fails, neither record is committed.
+      await client.query('BEGIN');
       const result = await client.query(
         'INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id, email',
         [email, passwordHash]
       );
       const user = result.rows[0] as AuthUser;
-      await client.query('BEGIN');
       const tokens = await createSession(client, user);
       await client.query('COMMIT');
       return reply.code(201).send({ user, ...tokens, tokenType: 'Bearer', expiresIn: ACCESS_TOKEN_TTL_SECONDS });
