@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import argon2 from 'argon2';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import rateLimit from '@fastify/rate-limit';
 import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
 import type { Pool, PoolClient } from 'pg';
@@ -84,7 +85,7 @@ async function requireAuth(request: FastifyRequest): Promise<void> {
 
 export const authRoutes: FastifyPluginAsync<{ pool: Pool }> = async (app, { pool }) => {
   app.decorateRequest('authUser', null);
-  await app.register(import('@fastify/rate-limit'), {
+  await app.register(rateLimit, {
     global: false,
     max: 5,
     timeWindow: '1 minute'
@@ -204,7 +205,7 @@ export const authRoutes: FastifyPluginAsync<{ pool: Pool }> = async (app, { pool
       'SELECT id, email, created_at FROM users WHERE id = $1',
       [request.authUser!.id]
     );
-    if (!result.rowCount) return app.httpErrors?.unauthorized?.() ?? { error: 'User no longer exists' };
+    if (!result.rowCount) throw Object.assign(new Error('User no longer exists'), { statusCode: 401 });
     return { user: result.rows[0] };
   });
 };
