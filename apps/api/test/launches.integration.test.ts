@@ -46,6 +46,7 @@ test('launch feed reads persisted on-chain records', async (t) => {
     assert.equal(body.data[0].mint, mint);
     assert.equal(body.data[0].name, 'Integration Coin');
     assert.equal(body.data[0].risk.level, 'unknown');
+    assert.equal(body.data[0].risk.score, null);
     assert.equal(body.data[0].risk.confidence, 'low');
     assert.equal(body.pagination.count, 1);
     assert.equal(body.data[0].evidence.source, 'solana');
