@@ -63,8 +63,7 @@ test('aggregates token accounts by wallet only when largest-account data covers 
     if (method === 'getMultipleAccounts') return [
       tokenAccount('WalletA11111111111111111111111111111111'),
       tokenAccount('WalletA11111111111111111111111111111111'),
-      tokenAccount('WalletB11111111111111111111111111111111'),
-      tokenAccount('WalletC11111111111111111111111111111111')
+      tokenAccount('WalletB11111111111111111111111111111111')
     ];
     return null;
   });
