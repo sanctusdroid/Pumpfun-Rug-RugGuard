@@ -4,8 +4,14 @@
   "scripts": {
     "dev:api": "npm --workspace apps/api run dev",
     "dev:mobile": "npm --workspace apps/mobile run start",
+    "build:api": "npm run build --workspace apps/api",
+    "typecheck:mobile": "npm run typecheck --workspace apps/mobile",
     "test": "npm --workspaces --if-present run test",
     "lint": "npm --workspaces --if-present run lint"
+  },
+  "overrides": {
+    "image-size": "^2.0.4",
+    "postcss": "^8.5.34"
   },
   "engines": { "node": ">=22" }
 }

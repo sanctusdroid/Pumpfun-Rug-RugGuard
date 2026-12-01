@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "RugGuard",
+    "slug": "rugguard",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#0b1020"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.rugguard.app"
+    }
+  }
+}

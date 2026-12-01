@@ -1,22 +1,28 @@
-name: API checks
+name: RugGuard MVP checks
 
 on:
   pull_request:
     paths:
-      - 'apps/api/**'
+      - 'apps/**'
+      - 'Dockerfile'
+      - 'docker-compose.yml'
+      - '.env.example'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/api-checks.yml'
   push:
-    branches: [main, feature/free-authentication]
+    branches: [main]
     paths:
-      - 'apps/api/**'
+      - 'apps/**'
+      - 'Dockerfile'
+      - 'docker-compose.yml'
+      - '.env.example'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/api-checks.yml'
 
 jobs:
-  api:
+  checks:
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -49,5 +55,9 @@ jobs:
         run: npm audit --audit-level=high
       - name: Build API
         run: npm run build --workspace apps/api
+      - name: Type-check Expo app
+        run: npm run typecheck --workspace apps/mobile
       - name: Run workspace tests
         run: npm test
+      - name: Build API container
+        run: docker build -t rugguard-api:ci .
