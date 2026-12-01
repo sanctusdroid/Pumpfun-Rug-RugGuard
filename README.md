@@ -17,7 +17,8 @@ Requirements: Node.js 22+ and PostgreSQL.
 
 1. Create a PostgreSQL database.
 2. Apply the authentication schema: `psql "$DATABASE_URL" -f apps/api/migrations/001_auth.sql`.
-3. Apply the session-bound access-token migration: `psql "$DATABASE_URL" -f apps/api/migrations/002_session_bound_access_tokens.sql` (after migration 001 has already been applied). For a fresh database, apply 001 then 002 in order.\n4. Copy `apps/api/.env.example` to `apps/api/.env`.
+3. Apply the session-bound access-token migration: `psql "$DATABASE_URL" -f apps/api/migrations/002_session_bound_access_tokens.sql` (after migration 001 has already been applied). For a fresh database, apply 001 then 002 in order.
+4. Copy `apps/api/.env.example` to `apps/api/.env`.
 5. Set `DATABASE_URL`, `JWT_ACCESS_SECRET` (at least 32 random bytes), and the exact same-site browser app origins in `CORS_ORIGINS`.
 6. Run `npm install` from the repository root.
 7. Start the API with `npm run dev:api`.
