@@ -1,0 +1,53 @@
+name: API checks
+
+on:
+  pull_request:
+    paths:
+      - 'apps/api/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/api-checks.yml'
+  push:
+    branches: [main, feature/free-authentication]
+    paths:
+      - 'apps/api/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/api-checks.yml'
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: rugguard_test
+          POSTGRES_USER: rugguard
+          POSTGRES_PASSWORD: rugguard_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rugguard -d rugguard_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://rugguard:rugguard_test_password@localhost:5432/rugguard_test
+      JWT_ACCESS_SECRET: integration-test-secret-at-least-32-bytes-long
+      NODE_ENV: test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm install
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+      - name: Build API
+        run: npm run build --workspace apps/api
+      - name: Run workspace tests
+        run: npm test

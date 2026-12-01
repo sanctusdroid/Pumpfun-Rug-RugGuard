@@ -1,9 +1,20 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { z } from 'zod';
+import { pool } from './db.js';
+import { authRoutes } from './auth.js';
 
 const app = Fastify({ logger: true });
-await app.register(cors, { origin: true });
+const allowedOrigins = (process.env.CORS_ORIGINS ?? '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+await app.register(cors, {
+  origin: allowedOrigins.length ? allowedOrigins : false,
+  credentials: true
+});
+await app.register(authRoutes, { pool });
 
 const launchSchema = z.object({
   mint: z.string().min(32),
@@ -35,16 +46,15 @@ const launches = [
 
 app.get('/health', async () => ({ status: 'ok', service: 'rugguard-api' }));
 
+// Public endpoints: scanning does not require an account or subscription.
 app.get('/v1/launches', async () => {
   return { data: launches.map((item) => launchSchema.parse(item)) };
 });
 
-app.get('/v1/tokens/:mint', async (request) => {
+app.get('/v1/tokens/:mint', async (request, reply) => {
   const params = z.object({ mint: z.string().min(32) }).parse(request.params);
   const token = launches.find((item) => item.mint === params.mint);
-  if (!token) {
-    return app.httpErrors.notFound('Token not found');
-  }
+  if (!token) return reply.code(404).send({ error: 'Token not found' });
   return { data: launchSchema.parse(token) };
 });
 

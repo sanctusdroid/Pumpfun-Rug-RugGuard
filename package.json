@@ -7,5 +7,5 @@
     "test": "npm --workspaces --if-present run test",
     "lint": "npm --workspaces --if-present run lint"
   },
-  "engines": { "node": ">=20" }
+  "engines": { "node": ">=22" }
 }
