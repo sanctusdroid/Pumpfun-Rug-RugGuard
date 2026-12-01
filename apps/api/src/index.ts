@@ -51,10 +51,10 @@ app.get('/v1/launches', async () => {
   return { data: launches.map((item) => launchSchema.parse(item)) };
 });
 
-app.get('/v1/tokens/:mint', async (request) => {
+app.get('/v1/tokens/:mint', async (request, reply) => {
   const params = z.object({ mint: z.string().min(32) }).parse(request.params);
   const token = launches.find((item) => item.mint === params.mint);
-  if (!token) return app.httpErrors.notFound('Token not found');
+  if (!token) return reply.code(404).send({ error: 'Token not found' });
   return { data: launchSchema.parse(token) };
 });
 
