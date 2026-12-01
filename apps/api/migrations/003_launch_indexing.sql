@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS launches (
   bonding_curve TEXT NOT NULL,
   user_address TEXT NOT NULL,
   creator TEXT NOT NULL,
-  signature TEXT NOT NULL UNIQUE,
+  signature TEXT NOT NULL,
   slot BIGINT NOT NULL,
   block_time TIMESTAMPTZ,
   event_timestamp BIGINT NOT NULL,
@@ -22,3 +22,4 @@ CREATE TABLE IF NOT EXISTS launches (
 CREATE INDEX IF NOT EXISTS launches_indexed_at_idx ON launches(indexed_at DESC);
 CREATE INDEX IF NOT EXISTS launches_creator_idx ON launches(creator);
 CREATE INDEX IF NOT EXISTS launches_slot_idx ON launches(slot DESC);
+CREATE INDEX IF NOT EXISTS launches_signature_idx ON launches(signature);
