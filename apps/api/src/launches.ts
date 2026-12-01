@@ -23,7 +23,7 @@ function serializeLaunch(row: Record<string, unknown>) {
       : new Date(Number(row.event_timestamp) * 1000).toISOString(),
     risk: {
       level: 'unknown' as const,
-      score: 50,
+      score: null,
       confidence: 'low' as const,
       reasons: ['Risk analysis has not been run for this launch']
     },
