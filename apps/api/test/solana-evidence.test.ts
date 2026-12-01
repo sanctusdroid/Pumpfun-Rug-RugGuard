@@ -63,7 +63,8 @@ test('aggregates token accounts by wallet only when largest-account data covers 
     if (method === 'getMultipleAccounts') return [
       tokenAccount('WalletA11111111111111111111111111111111'),
       tokenAccount('WalletA11111111111111111111111111111111'),
-      tokenAccount('WalletB11111111111111111111111111111111')
+      tokenAccount('WalletB11111111111111111111111111111111'),
+      tokenAccount('WalletC11111111111111111111111111111111')
     ];
     return null;
   });
@@ -108,7 +109,8 @@ test('rounds holder concentration upward so values just above 35% cannot pass th
     if (method === 'getTokenSupply') return { amount: '1000000' };
     if (method === 'getTokenLargestAccounts') return [
       { address: 'TokenAccountA1111111111111111111111111111', amount: '350001' },
-      { address: 'TokenAccountB1111111111111111111111111111', amount: '649999' }
+      { address: 'TokenAccountB1111111111111111111111111111', amount: '350000' },
+      { address: 'TokenAccountC1111111111111111111111111111', amount: '299999' }
     ];
     if (method === 'getMultipleAccounts') return [
       tokenAccount('WalletA11111111111111111111111111111111'),
