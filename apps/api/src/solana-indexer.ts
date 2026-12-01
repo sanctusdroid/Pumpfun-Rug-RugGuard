@@ -7,12 +7,10 @@ interface IndexerConfig {
   programId?: string;
   commitment?: 'confirmed' | 'finalized';
 }
-
 interface RpcTransaction {
   blockTime: number | null;
   meta: { err: unknown; logMessages: string[] | null } | null;
 }
-
 interface LogsNotification {
   context: { slot: number };
   value: { signature: string; err: unknown; logs: string[] };
@@ -23,7 +21,6 @@ export class PumpLaunchIndexer {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = true;
   private requestId = 1;
-  private subscriptionId: number | null = null;
   private reconnectAttempt = 0;
   private readonly inFlight = new Set<string>();
   private readonly programId: string;
@@ -53,10 +50,8 @@ export class PumpLaunchIndexer {
     if (this.stopped) return;
     const socket = new WebSocket(this.config.wsUrl);
     this.socket = socket;
-
     socket.addEventListener('open', () => {
       this.reconnectAttempt = 0;
-      this.subscriptionId = null;
       socket.send(JSON.stringify({
         jsonrpc: '2.0',
         id: this.requestId++,
@@ -64,23 +59,16 @@ export class PumpLaunchIndexer {
         params: [{ mentions: [this.programId] }, { commitment: this.commitment }]
       }));
     });
-
     socket.addEventListener('message', (event) => {
       try {
         const message = JSON.parse(String(event.data)) as {
-          id?: number;
-          result?: number;
           method?: string;
-          params?: { subscription: number; result: LogsNotification };
+          params?: { result: LogsNotification };
           error?: { message?: string };
         };
         if (message.error) {
           console.error('Solana logsSubscribe failed:', message.error.message ?? 'unknown error');
           socket.close();
-          return;
-        }
-        if (typeof message.result === 'number' && message.id !== undefined) {
-          this.subscriptionId = message.result;
           return;
         }
         if (message.method === 'logsNotification' && message.params) {
@@ -94,7 +82,6 @@ export class PumpLaunchIndexer {
         console.warn('Ignoring malformed Solana WebSocket message:', error);
       }
     });
-
     socket.addEventListener('close', () => {
       if (this.socket === socket) this.socket = null;
       this.scheduleReconnect();
@@ -104,7 +91,6 @@ export class PumpLaunchIndexer {
 
   private scheduleReconnect(): void {
     if (this.stopped || this.reconnectTimer) return;
-    this.subscriptionId = null;
     const delay = Math.min(30_000, 1_000 * 2 ** Math.min(this.reconnectAttempt, 5));
     this.reconnectAttempt += 1;
     this.reconnectTimer = setTimeout(() => {
@@ -119,21 +105,20 @@ export class PumpLaunchIndexer {
     this.inFlight.add(signature);
     try {
       const transaction = await this.getTransaction(signature);
-      if (!transaction || transaction.meta?.err !== null || !transaction.meta) return;
-      const events = findPumpCreateEvents(transaction.meta.logMessages);
-      for (const event of events) {
+      if (!transaction || !transaction.meta || transaction.meta.err !== null) return;
+      for (const event of findPumpCreateEvents(transaction.meta.logMessages)) {
         await this.pool.query(
           `INSERT INTO launches (
             mint, name, symbol, uri, bonding_curve, user_address, creator, signature,
-            slot, block_time, event_timestamp, virtual_token_reserves, virtual_sol_reserves,
-            real_token_reserves, token_total_supply, event_data
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb)
+            slot, block_time, event_timestamp, source_commitment, virtual_token_reserves,
+            virtual_sol_reserves, real_token_reserves, token_total_supply, event_data
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb)
           ON CONFLICT (mint) DO NOTHING`,
           [
             event.mint, event.name, event.symbol, event.uri, event.bondingCurve, event.user,
             event.creator, signature, notification.context.slot,
             transaction.blockTime === null ? null : new Date(transaction.blockTime * 1000),
-            event.timestamp.toString(), event.virtualTokenReserves.toString(),
+            event.timestamp.toString(), this.commitment, event.virtualTokenReserves.toString(),
             event.virtualSolReserves.toString(), event.realTokenReserves.toString(),
             event.tokenTotalSupply.toString(),
             JSON.stringify({ trailingDataBase64: event.trailingDataBase64 })
@@ -161,6 +146,16 @@ export class PumpLaunchIndexer {
           }]
         })
       });
+      if (response.status === 429 || response.status >= 500) {
+        if (attempt < 3) {
+          const retryAfter = Number(response.headers.get('retry-after'));
+          const delay = Number.isFinite(retryAfter) && retryAfter > 0
+            ? Math.min(retryAfter * 1000, 10_000)
+            : 500 * (attempt + 1);
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          continue;
+        }
+      }
       if (!response.ok) throw new Error(`Solana RPC HTTP ${response.status}`);
       const payload = await response.json() as { result: RpcTransaction | null; error?: { message?: string } };
       if (payload.error) throw new Error(payload.error.message ?? 'Solana getTransaction failed');
@@ -175,14 +170,9 @@ export function createIndexerFromEnv(pool: Pool): PumpLaunchIndexer | null {
   if (process.env.INDEXER_ENABLED !== 'true') return null;
   const httpUrl = process.env.SOLANA_RPC_HTTP_URL;
   const wsUrl = process.env.SOLANA_RPC_WS_URL;
-  if (!httpUrl || !wsUrl) {
-    throw new Error('SOLANA_RPC_HTTP_URL and SOLANA_RPC_WS_URL are required when INDEXER_ENABLED=true');
-  }
+  if (!httpUrl || !wsUrl) throw new Error('SOLANA_RPC_HTTP_URL and SOLANA_RPC_WS_URL are required when INDEXER_ENABLED=true');
   const commitment = process.env.SOLANA_COMMITMENT === 'finalized' ? 'finalized' : 'confirmed';
   return new PumpLaunchIndexer(pool, {
-    httpUrl,
-    wsUrl,
-    programId: process.env.PUMP_PROGRAM_ID || PUMP_PROGRAM_ID,
-    commitment
+    httpUrl, wsUrl, programId: process.env.PUMP_PROGRAM_ID || PUMP_PROGRAM_ID, commitment
   });
 }

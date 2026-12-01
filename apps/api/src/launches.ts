@@ -29,7 +29,7 @@ function serializeLaunch(row: Record<string, unknown>) {
     },
     evidence: {
       source: 'solana',
-      commitment: 'confirmed',
+      commitment: row.source_commitment,
       virtualTokenReserves: String(row.virtual_token_reserves),
       virtualSolReserves: String(row.virtual_sol_reserves),
       realTokenReserves: String(row.real_token_reserves),
@@ -45,7 +45,7 @@ export async function launchRoutes(app: FastifyInstance, options: { pool: Pool }
     const { limit, offset } = parsed.data;
     const result = await options.pool.query(
       `SELECT mint, name, symbol, uri, bonding_curve, creator, signature, slot, block_time,
-              event_timestamp, virtual_token_reserves, virtual_sol_reserves,
+              event_timestamp, source_commitment, virtual_token_reserves, virtual_sol_reserves,
               real_token_reserves, token_total_supply
        FROM launches ORDER BY slot DESC, indexed_at DESC LIMIT $1 OFFSET $2`,
       [limit, offset]
@@ -58,7 +58,7 @@ export async function launchRoutes(app: FastifyInstance, options: { pool: Pool }
     if (!params.success) return reply.code(400).send({ error: 'Invalid mint address' });
     const result = await options.pool.query(
       `SELECT mint, name, symbol, uri, bonding_curve, creator, signature, slot, block_time,
-              event_timestamp, virtual_token_reserves, virtual_sol_reserves,
+              event_timestamp, source_commitment, virtual_token_reserves, virtual_sol_reserves,
               real_token_reserves, token_total_supply
        FROM launches WHERE mint = $1`,
       [params.data.mint]

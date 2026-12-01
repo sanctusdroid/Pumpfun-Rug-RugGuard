@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS launches (
   slot BIGINT NOT NULL,
   block_time TIMESTAMPTZ,
   event_timestamp BIGINT NOT NULL,
+  source_commitment TEXT NOT NULL DEFAULT 'confirmed',
   virtual_token_reserves NUMERIC(30, 0) NOT NULL,
   virtual_sol_reserves NUMERIC(30, 0) NOT NULL,
   real_token_reserves NUMERIC(30, 0) NOT NULL,
