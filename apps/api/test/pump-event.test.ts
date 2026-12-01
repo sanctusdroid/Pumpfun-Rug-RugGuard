@@ -52,9 +52,16 @@ test('ignores unrelated event discriminators and malformed payloads', () => {
 
 test('extracts only matching CreateEvent records from program data logs', () => {
   const events = findPumpCreateEvents([
+    'Program 11111111111111111111111111111111 invoke [1]',
+    `Program data: ${sampleEvent()}`,
+    'Program 11111111111111111111111111111111 success',
+    `Program ${'6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P'} invoke [1]`,
     'Program log: Instruction: CreateV2',
     `Program data: ${sampleEvent()}`,
-    'Program data: bm90LWEtcHVtcC1ldmVudA=='
+    'Program 11111111111111111111111111111111 invoke [2]',
+    `Program data: ${sampleEvent()}`,
+    'Program 11111111111111111111111111111111 success',
+    'Program 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P success'
   ]);
   assert.equal(events.length, 1);
   assert.equal(events[0].symbol, 'TEST');
