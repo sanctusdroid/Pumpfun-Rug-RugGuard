@@ -52,7 +52,7 @@ function rawAmount(value: unknown): bigint | null {
 
 export async function collectSolanaRiskFeatures(
   rpc: EvidenceRpc,
-  args: { mint: string; bondingCurve: string }
+  args: { mint: string; bondingCurve: string; programId: string }
 ): Promise<RiskFeatures> {
   const unknown: RiskFeatures = {
     mintAuthorityRevoked: null,
@@ -83,9 +83,10 @@ export async function collectSolanaRiskFeatures(
   }
 
   if (curveAccount) {
+    const rawData = curveAccount.data;
+    const hasAccountData = Array.isArray(rawData) && typeof rawData[0] === 'string' && rawData[0].length > 0;
     unknown.liquidityEvidenceVerified = curveAccount.owner === args.programId
-      ? undefined as never
-      : false;
+      && Number(curveAccount.lamports ?? 0) > 0 && hasAccountData;
   }
 
   // getTokenLargestAccounts returns token accounts, not wallets. Aggregate by the
