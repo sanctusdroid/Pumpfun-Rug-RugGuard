@@ -106,7 +106,7 @@ export class PumpLaunchIndexer {
     try {
       const transaction = await this.getTransaction(signature);
       if (!transaction || !transaction.meta || transaction.meta.err !== null) return;
-      for (const event of findPumpCreateEvents(transaction.meta.logMessages)) {
+      for (const event of findPumpCreateEvents(transaction.meta.logMessages, this.programId)) {
         await this.pool.query(
           `INSERT INTO launches (
             mint, name, symbol, uri, bonding_curve, user_address, creator, signature,
