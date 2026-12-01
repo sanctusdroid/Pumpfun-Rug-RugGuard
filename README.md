@@ -35,7 +35,13 @@ The indexer is opt-in. Set `INDEXER_ENABLED=true` and configure `SOLANA_RPC_HTTP
 
 The indexer subscribes to logs mentioning the Pump.fun program ID, fetches each transaction at the configured `SOLANA_COMMITMENT` (`confirmed` by default), decodes the Anchor `CreateEvent` payload, and stores the verified launch event. Duplicate mints are ignored. The WebSocket reconnects with bounded exponential backoff.
 
-**Coverage limitation:** this first indexer slice resumes live subscriptions after reconnect but does not backfill transactions missed while the process or connection was offline. A later checkpointed backfill worker is needed for gap-free historical coverage. Event fields not yet modeled individually are retained as base64 trailing event data. Risk assessments are stored with versioned features and evidence coverage. The discovery endpoint returns only tokens with a verified 70–99 quality score; launches with unknown critical evidence are not eligible. The score is a screening quality indicator, not a rug-free probability or guarantee.
+**Coverage limitation:** this first indexer slice resumes live subscriptions after reconnect but does not backfill transactions missed while the process or connection was offline. A later checkpointed backfill worker is needed for gap-free historical coverage. Event fields not yet modeled individually are retained as base64 trailing event data.
+
+### On-chain evidence collection
+
+For each newly indexed launch, the API requests parsed mint-account data, token supply, the largest token accounts, and the Pump bonding-curve account from the configured Solana HTTP RPC. Mint/freeze authority status is recorded only when the mint account is owned by the SPL Token or Token-2022 program and parses as a mint. Holder concentration is recorded only when every returned largest token account is valid for the mint and their balances sum to the full mint supply; token accounts are aggregated by wallet owner. If the top-20 account list does not cover the entire supply, concentration remains unknown rather than being estimated.
+
+The collector deliberately leaves creator history, trading distribution, and verified liquidity unknown until dedicated evidence decoders exist. A Pump-owned bonding-curve account by itself is not proof of usable liquidity. RPC errors, malformed data, and incomplete coverage remain unknown. Therefore this stage is expected to keep the qualified feed empty; no score is fabricated to meet the 70–99 threshold. The discovery endpoint continues to return only tokens with a verified 70–99 quality score. That score is a screening quality indicator, not a rug-free probability or guarantee.
 
 The public launch endpoints read indexed records:
 - `GET /v1/launches?limit=50&offset=0`
@@ -53,7 +59,7 @@ No launch data is fabricated when the indexer is disabled or has not indexed any
    - Physical phone: use your development computer's LAN IP address.
 4. Start Expo: `npm run dev:mobile`.
 
-For local API development without Docker, set `DATABASE_URL` and `JWT_ACCESS_SECRET` in `apps/api/.env`, apply migrations 001, 002 and 003, and run `npm run dev:api`.
+For local API development without Docker, set `DATABASE_URL` and `JWT_ACCESS_SECRET` in `apps/api/.env`, apply migrations 001 through 004, and run `npm run dev:api`.
 
 ## Quality checks
 
@@ -68,4 +74,4 @@ Launch scanning and user accounts are free. This MVP does not include paid subsc
 
 ## Current implementation status
 
-The foundation stage provides the Expo app, API/authentication service, PostgreSQL and Docker setup. Stage 2 adds live Pump.fun creation-event ingestion and a database-backed launch feed. The selective-discovery scoring foundation adds versioned risk assessments and filters the app feed to eligible 70–99 quality-score candidates. Watchlists and notifications remain subsequent stages.
+The foundation stage provides the Expo app, API/authentication service, PostgreSQL and Docker setup. Stage 2 adds live Pump.fun creation-event ingestion and a database-backed launch feed. The selective-discovery scoring foundation adds versioned risk assessments and filters the app feed to eligible 70–99 quality-score candidates. The first evidence collector verifies mint/freeze authority and only reports holder concentration when token-account coverage is complete; liquidity, creator history and trading distribution remain unknown pending dedicated decoders. Watchlists and notifications remain subsequent stages.
