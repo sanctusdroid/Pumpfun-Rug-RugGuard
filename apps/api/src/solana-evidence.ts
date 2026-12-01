@@ -9,7 +9,7 @@ type RpcAccount = {
   owner?: string;
   executable?: boolean;
   lamports?: number;
-  data?: { program?: string; parsed?: { type?: string; info?: Record<string, unknown> } };
+  data?: { program?: string; parsed?: { type?: string; info?: Record<string, unknown> } } | [string, string];
 };
 type RpcResponse<T> = { result?: { value: T }; error?: { message?: string } };
 
@@ -39,9 +39,9 @@ export class SolanaEvidenceRpc implements EvidenceRpc {
 }
 
 function parsedInfo(account: RpcAccount | null, expectedType: string): Record<string, unknown> | null {
-  if (!account || account.executable || !account.data || account.data.program !== 'spl-token'
-    && account.data.program !== 'spl-token-2022' || account.data.parsed?.type !== expectedType
-    || !account.data.parsed.info) return null;
+  if (!account || account.executable || !account.data || Array.isArray(account.data)) return null;
+  if ((account.data.program !== 'spl-token' && account.data.program !== 'spl-token-2022')
+    || account.data.parsed?.type !== expectedType || !account.data.parsed.info) return null;
   return account.data.parsed.info;
 }
 
@@ -85,8 +85,11 @@ export async function collectSolanaRiskFeatures(
   if (curveAccount) {
     const rawData = curveAccount.data;
     const hasAccountData = Array.isArray(rawData) && typeof rawData[0] === 'string' && rawData[0].length > 0;
-    unknown.liquidityEvidenceVerified = curveAccount.owner === args.programId
-      && Number(curveAccount.lamports ?? 0) > 0 && hasAccountData;
+    // Account ownership/existence alone does not prove usable liquidity. Keep this
+    // unknown until the Pump bonding-curve state and real reserves are decoded.
+    if (curveAccount.owner !== args.programId || Number(curveAccount.lamports ?? 0) <= 0 || !hasAccountData) {
+      unknown.liquidityEvidenceVerified = false;
+    }
   }
 
   // getTokenLargestAccounts returns token accounts, not wallets. Aggregate by the
@@ -127,7 +130,7 @@ export async function collectSolanaRiskFeatures(
 export async function assessAndPersistLaunch(
   pool: Pool,
   rpc: EvidenceRpc,
-  args: { mint: string; bondingCurve: string }
+  args: { mint: string; bondingCurve: string; programId: string }
 ): Promise<void> {
   const features = await collectSolanaRiskFeatures(rpc, args);
   await persistRiskAssessment(pool, args.mint, features);
