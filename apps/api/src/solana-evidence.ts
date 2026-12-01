@@ -42,6 +42,8 @@ function parsedInfo(account: RpcAccount | null, expectedType: string): Record<st
   if (!account || account.executable || !account.data || Array.isArray(account.data)) return null;
   if ((account.data.program !== 'spl-token' && account.data.program !== 'spl-token-2022')
     || account.data.parsed?.type !== expectedType || !account.data.parsed.info) return null;
+  const expectedOwner = account.data.program === 'spl-token' ? TOKEN_PROGRAM : TOKEN_2022_PROGRAM;
+  if (account.owner !== expectedOwner) return null;
   return account.data.parsed.info;
 }
 
