@@ -34,7 +34,6 @@ export function assessRisk(features: RiskFeatures): RiskAssessment {
   const blockers: string[] = [];
   let score = 0;
   let knownWeight = 0;
-  let passedWeight = 0;
 
   for (const rule of RULES) {
     const value = features[rule.key];
@@ -47,8 +46,8 @@ export function assessRisk(features: RiskFeatures): RiskAssessment {
     if (rule.key === 'holderConcentrationPct') {
       const concentration = value as number;
       passed = Number.isFinite(concentration) && concentration >= 0 && concentration <= 35;
-      if (Number.isFinite(concentration) && concentration > 35) {
-        blockers.push('Holder concentration exceeds the 35% screening limit');
+      if (!Number.isFinite(concentration) || concentration < 0 || concentration > 35) {
+        blockers.push('Holder concentration is invalid or exceeds the 35% screening limit');
       }
     } else {
       passed = value === true;
@@ -56,7 +55,6 @@ export function assessRisk(features: RiskFeatures): RiskAssessment {
     }
     if (passed) {
       score += rule.weight;
-      passedWeight += rule.weight;
       reasons.push(rule.label);
     } else if (!blockers.some((item) => item.toLowerCase().includes(rule.label.toLowerCase()))) {
       reasons.push(`Failed check: ${rule.label.toLowerCase()}`);
