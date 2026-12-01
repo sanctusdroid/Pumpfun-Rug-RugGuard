@@ -16,9 +16,9 @@ Authentication is an account-security feature, not a paid tier. There is no bill
 
 1. A client submits email and password to `POST /v1/auth/register` or `POST /v1/auth/login` over HTTPS.
 2. The API validates the payload. Registration hashes the password with Argon2id, then creates the user and first refresh session in one PostgreSQL transaction. If either operation fails, the transaction is rolled back. Login verifies the submitted password against the stored hash.
-3. The API returns a 15-minute JWT access token and a random 30-day refresh token.
+3. The API returns a 15-minute JWT access token and a random 30-day refresh token to native clients. For allowlisted browser Origins, it instead places the refresh token in an HttpOnly cookie and omits it from the response body.
 4. The client sends the access token as `Authorization: Bearer <accessToken>` to protected endpoints such as `GET /v1/auth/me`.
-5. When the access token expires, the client sends the refresh token to `POST /v1/auth/refresh`. The old refresh token is revoked and replaced. Reuse of a revoked refresh token revokes all sessions for that account.
+5. When the access token expires, native clients send the refresh token in the request body; browser clients send the HttpOnly cookie to `POST /v1/auth/refresh`. The old refresh token and its associated access token are revoked and replaced. Reuse of a revoked refresh token revokes all sessions for that account.
 6. `POST /v1/auth/logout` revokes the submitted refresh token (or browser cookie). The session-bound access token is rejected immediately after revocation.
 
 ## Token and credential handling
@@ -42,7 +42,7 @@ Authentication is an account-security feature, not a paid tier. There is no bill
 
 ## Integration tests
 
-The API integration suite is in `apps/api/test/auth.integration.test.ts`. It runs against a disposable PostgreSQL database, applies the auth migration, and exercises registration, password hashing, duplicate accounts, login, protected profile access, refresh rotation and replay detection, logout, and registration rollback. GitHub Actions provisions PostgreSQL 16 for every relevant pull request run. To run locally, set `DATABASE_URL` to a dedicated disposable test database and set `JWT_ACCESS_SECRET` to a random value of at least 32 bytes, then run `npm install` and `npm test` from the repository root. The test suite applies both migrations and truncates `users` and `auth_sessions`; never point it at a production or shared database.
+The API integration suite is in `apps/api/test/auth.integration.test.ts`. It runs against a disposable PostgreSQL database, applies both auth migrations, and exercises registration, password hashing, duplicate accounts, login, protected profile access, refresh rotation and replay detection, immediate access-token revocation, browser cookie refresh and logout, origin rejection, and registration rollback. GitHub Actions provisions PostgreSQL 16 for every relevant pull request run. To run locally, set `DATABASE_URL` to a dedicated disposable test database and set `JWT_ACCESS_SECRET` to a random value of at least 32 bytes, then run `npm install` and `npm test` from the repository root. The test suite applies both migrations and truncates `users` and `auth_sessions`; never point it at a production or shared database.
 
 ## Setup
 
