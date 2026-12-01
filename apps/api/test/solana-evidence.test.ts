@@ -101,3 +101,21 @@ test('does not treat a Pump-owned bonding-curve account as verified liquidity by
   const result = await collectSolanaRiskFeatures(rpc, { mint, bondingCurve: curveAddress, programId });
   assert.equal(result.liquidityEvidenceVerified, null);
 });
+
+test('rounds holder concentration upward so values just above 35% cannot pass the threshold', async () => {
+  const rpc = new MockRpc((method, params) => {
+    if (method === 'getAccountInfo') return params[0] === mint ? mintAccount() : curve;
+    if (method === 'getTokenSupply') return { amount: '1000000' };
+    if (method === 'getTokenLargestAccounts') return [
+      { address: 'TokenAccountA1111111111111111111111111111', amount: '350001' },
+      { address: 'TokenAccountB1111111111111111111111111111', amount: '649999' }
+    ];
+    if (method === 'getMultipleAccounts') return [
+      tokenAccount('WalletA11111111111111111111111111111111'),
+      tokenAccount('WalletB11111111111111111111111111111111')
+    ];
+    return null;
+  });
+  const result = await collectSolanaRiskFeatures(rpc, { mint, bondingCurve: curveAddress, programId });
+  assert.equal(result.holderConcentrationPct, 35.01);
+});
