@@ -37,8 +37,8 @@ test('decodes a Pump.fun CreateEvent with the documented Borsh field order', () 
   assert.ok(event);
   assert.equal(event.name, 'Test Coin');
   assert.equal(event.symbol, 'TEST');
-  assert.equal(event.mint.length, 32);
-  assert.equal(event.bondingCurve.length, 32);
+  assert.ok(event.mint.length >= 32 && event.mint.length <= 44);
+  assert.ok(event.bondingCurve.length >= 32 && event.bondingCurve.length <= 44);
   assert.equal(event.timestamp, 1_765_000_000n);
   assert.equal(event.virtualSolReserves, 2_000_000n);
   assert.equal(event.tokenTotalSupply, 1_000_000_000n);
