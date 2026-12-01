@@ -25,9 +25,9 @@ Evidence-based risk scanning for newly launched pump.fun tokens.
 2. Replace `JWT_ACCESS_SECRET` with at least 32 random bytes and change the sample database password.
 3. Start PostgreSQL and the API: `docker compose up --build`.
 4. Check the API: `curl http://localhost:3001/health`.
-5. The initial database migrations are applied automatically when PostgreSQL creates a new data volume. For an existing volume, apply any new SQL migration manually in numeric order, for example `psql "$DATABASE_URL" -f apps/api/migrations/003_launch_indexing.sql`.
+5. The initial database migrations are applied automatically when PostgreSQL creates a new data volume. For an existing volume, apply any new SQL migration manually in numeric order, for example `psql "$DATABASE_URL" -f apps/api/migrations/004_risk_assessments.sql`.
 
-The database container applies migrations 001–003 on first initialization.
+The database container applies all numbered migrations (001–004) on first initialization.
 
 ## Live Pump.fun launch ingestion
 
@@ -35,7 +35,7 @@ The indexer is opt-in. Set `INDEXER_ENABLED=true` and configure `SOLANA_RPC_HTTP
 
 The indexer subscribes to logs mentioning the Pump.fun program ID, fetches each transaction at the configured `SOLANA_COMMITMENT` (`confirmed` by default), decodes the Anchor `CreateEvent` payload, and stores the verified launch event. Duplicate mints are ignored. The WebSocket reconnects with bounded exponential backoff.
 
-**Coverage limitation:** this first indexer slice resumes live subscriptions after reconnect but does not backfill transactions missed while the process or connection was offline. A later checkpointed backfill worker is needed for gap-free historical coverage. Event fields not yet modeled individually are retained as base64 trailing event data. Risk values remain `unknown` until the separate scoring stage runs.
+**Coverage limitation:** this first indexer slice resumes live subscriptions after reconnect but does not backfill transactions missed while the process or connection was offline. A later checkpointed backfill worker is needed for gap-free historical coverage. Event fields not yet modeled individually are retained as base64 trailing event data. Risk assessments are stored with versioned features and evidence coverage. The discovery endpoint returns only tokens with a verified 70–99 quality score; launches with unknown critical evidence are not eligible. The score is a screening quality indicator, not a rug-free probability or guarantee.
 
 The public launch endpoints read indexed records:
 - `GET /v1/launches?limit=50&offset=0`
@@ -68,4 +68,4 @@ Launch scanning and user accounts are free. This MVP does not include paid subsc
 
 ## Current implementation status
 
-The foundation stage provides the Expo app, API/authentication service, PostgreSQL and Docker setup. Stage 2 adds live Pump.fun creation-event ingestion and a database-backed launch feed. Rule-based risk scoring, watchlists and notifications are subsequent stages.
+The foundation stage provides the Expo app, API/authentication service, PostgreSQL and Docker setup. Stage 2 adds live Pump.fun creation-event ingestion and a database-backed launch feed. The selective-discovery scoring foundation adds versioned risk assessments and filters the app feed to eligible 70–99 quality-score candidates. Watchlists and notifications remain subsequent stages.
