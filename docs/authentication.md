@@ -15,7 +15,7 @@ Authentication is an account-security feature, not a paid tier. There is no bill
 ## Request flow
 
 1. A client submits email and password to `POST /v1/auth/register` or `POST /v1/auth/login` over HTTPS.
-2. The API validates the payload. Registration hashes the password with Argon2id; login verifies the submitted password against the stored hash.
+2. The API validates the payload. Registration hashes the password with Argon2id, then creates the user and first refresh session in one PostgreSQL transaction. If either operation fails, the transaction is rolled back. Login verifies the submitted password against the stored hash.
 3. The API returns a 15-minute JWT access token and a random 30-day refresh token.
 4. The client sends the access token as `Authorization: Bearer <accessToken>` to protected endpoints such as `GET /v1/auth/me`.
 5. When the access token expires, the client sends the refresh token to `POST /v1/auth/refresh`. The old refresh token is revoked and replaced. Reuse of a revoked refresh token revokes all sessions for that account.
