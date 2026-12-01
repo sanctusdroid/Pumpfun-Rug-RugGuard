@@ -113,7 +113,7 @@ export class PumpLaunchIndexer {
             slot, block_time, event_timestamp, source_commitment, virtual_token_reserves,
             virtual_sol_reserves, real_token_reserves, token_total_supply, event_data
           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb)
-          ON CONFLICT (mint) DO NOTHING`,
+          ON CONFLICT DO NOTHING`,
           [
             event.mint, event.name, event.symbol, event.uri, event.bondingCurve, event.user,
             event.creator, signature, notification.context.slot,
