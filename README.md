@@ -22,12 +22,26 @@ Evidence-based risk scanning for newly launched pump.fun tokens.
 ## Quick start with Docker
 
 1. Copy the root environment template: `cp .env.example .env`.
-2. Replace `JWT_ACCESS_SECRET` with at least 32 random bytes. The sample database password is for local development only.
+2. Replace `JWT_ACCESS_SECRET` with at least 32 random bytes and change the sample database password.
 3. Start PostgreSQL and the API: `docker compose up --build`.
 4. Check the API: `curl http://localhost:3001/health`.
-5. The initial database migrations are applied automatically when PostgreSQL creates a new data volume. If you already have a volume, apply new migrations manually in numeric order.
+5. The initial database migrations are applied automatically when PostgreSQL creates a new data volume. For an existing volume, apply any new SQL migration manually in numeric order, for example `psql "$DATABASE_URL" -f apps/api/migrations/003_launch_indexing.sql`.
 
-The database container runs `apps/api/migrations/001_auth.sql` and `002_session_bound_access_tokens.sql` on first initialization.
+The database container applies migrations 001–003 on first initialization.
+
+## Live Pump.fun launch ingestion
+
+The indexer is opt-in. Set `INDEXER_ENABLED=true` and configure `SOLANA_RPC_HTTP_URL` and `SOLANA_RPC_WS_URL`. The default URLs use Solana's shared public mainnet RPC and are suitable only for development/testing; public endpoints are rate-limited. For sustained production ingestion, configure an RPC provider of your choice. No provider-specific SDK or paid service is required.
+
+The indexer subscribes to logs mentioning the Pump.fun program ID, fetches each transaction at the configured `SOLANA_COMMITMENT` (`confirmed` by default), decodes the Anchor `CreateEvent` payload, and stores the verified launch event. Duplicate mints are ignored. The WebSocket reconnects with bounded exponential backoff.
+
+**Coverage limitation:** this first indexer slice resumes live subscriptions after reconnect but does not backfill transactions missed while the process or connection was offline. A later checkpointed backfill worker is needed for gap-free historical coverage. Event fields not yet modeled individually are retained as base64 trailing event data. Risk values remain `unknown` until the separate scoring stage runs.
+
+The public launch endpoints read indexed records:
+- `GET /v1/launches?limit=50&offset=0`
+- `GET /v1/tokens/:mint`
+
+No launch data is fabricated when the indexer is disabled or has not indexed any events.
 
 ## Run the Expo app
 
@@ -39,7 +53,7 @@ The database container runs `apps/api/migrations/001_auth.sql` and `002_session_
    - Physical phone: use your development computer's LAN IP address.
 4. Start Expo: `npm run dev:mobile`.
 
-For local API development without Docker, set `DATABASE_URL` and `JWT_ACCESS_SECRET` in `apps/api/.env`, apply migrations 001 then 002, and run `npm run dev:api`.
+For local API development without Docker, set `DATABASE_URL` and `JWT_ACCESS_SECRET` in `apps/api/.env`, apply migrations 001, 002 and 003, and run `npm run dev:api`.
 
 ## Quality checks
 
@@ -54,4 +68,4 @@ Launch scanning and user accounts are free. This MVP does not include paid subsc
 
 ## Current implementation status
 
-The foundation stage provides the Expo launch-feed shell, the existing API/authentication service, PostgreSQL initialization and Docker-based local development. Live Solana ingestion, risk scoring, watchlists and notifications are delivered in subsequent stages.
+The foundation stage provides the Expo app, API/authentication service, PostgreSQL and Docker setup. Stage 2 adds live Pump.fun creation-event ingestion and a database-backed launch feed. Rule-based risk scoring, watchlists and notifications are subsequent stages.
