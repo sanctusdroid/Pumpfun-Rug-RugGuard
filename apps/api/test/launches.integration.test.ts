@@ -13,43 +13,53 @@ const pool = new Pool({ connectionString: databaseUrl, max: 3 });
 const app = Fastify();
 
 before(async () => {
-  const migration = await readFile(join(process.cwd(), 'migrations/003_launch_indexing.sql'), 'utf8');
-  await pool.query(migration);
-  await pool.query('TRUNCATE TABLE launches');
+  for (const migrationName of ['003_launch_indexing.sql', '004_risk_assessments.sql']) {
+    const migration = await readFile(join(process.cwd(), `migrations/${migrationName}`), 'utf8');
+    await pool.query(migration);
+  }
+  await pool.query('TRUNCATE TABLE launches CASCADE');
   await app.register(launchRoutes, { pool });
   await app.ready();
 });
 
 after(async () => {
   await app.close();
-  await pool.query('TRUNCATE TABLE launches');
+  await pool.query('TRUNCATE TABLE launches CASCADE');
   await pool.end();
 });
 
-test('launch feed reads persisted on-chain records', async (t) => {
+test('discovery feed includes only eligible launches with scores from 70 to 99', async (t) => {
   const mint = '11111111111111111111111111111111';
+  const rejectedMint = '11111111111111111111111111111112';
+  for (const [tokenMint, tokenName] of [[mint, 'Qualified Coin'], [rejectedMint, 'Unqualified Coin']]) {
+    await pool.query(
+      `INSERT INTO launches (
+        mint, name, symbol, uri, bonding_curve, user_address, creator, signature,
+        slot, block_time, event_timestamp, virtual_token_reserves, virtual_sol_reserves,
+        real_token_reserves, token_total_supply
+      ) VALUES ($1,$2,'INT','https://example.test/meta','curve','user','creator',
+        'integration-signature',123,NULL,1765000000,100,200,50,1000)`,
+      [tokenMint, tokenName]
+    );
+  }
   await pool.query(
-    `INSERT INTO launches (
-      mint, name, symbol, uri, bonding_curve, user_address, creator, signature,
-      slot, block_time, event_timestamp, virtual_token_reserves, virtual_sol_reserves,
-      real_token_reserves, token_total_supply
-    ) VALUES ($1,'Integration Coin','INT','https://example.test/meta','curve','user','creator',
-      'integration-signature',123,NULL,1765000000,100,200,50,1000)`,
-    [mint]
+    `INSERT INTO risk_assessments
+      (mint, scoring_version, score, eligible, confidence, coverage_pct, features, reasons, blockers)
+     VALUES ($1,'rugguard-v1',89,TRUE,'high',100,'{}','["Mint authority is revoked"]','[]'),
+            ($2,'rugguard-v1',69,FALSE,'medium',90,'{}','[]','["Score below threshold"]')`,
+    [mint, rejectedMint]
   );
 
-  await t.test('returns stored launches with explicit unknown risk until scoring exists', async () => {
+  await t.test('returns only qualified launches and labels score as quality, not probability', async () => {
     const response = await app.inject({ method: 'GET', url: '/v1/launches?limit=10&offset=0' });
     assert.equal(response.statusCode, 200);
     const body = response.json();
     assert.equal(body.data.length, 1);
     assert.equal(body.data[0].mint, mint);
-    assert.equal(body.data[0].name, 'Integration Coin');
-    assert.equal(body.data[0].risk.level, 'unknown');
-    assert.equal(body.data[0].risk.score, null);
-    assert.equal(body.data[0].risk.confidence, 'low');
+    assert.equal(body.data[0].risk.score, 89);
+    assert.equal(body.data[0].risk.scoreType, 'quality');
+    assert.equal(body.data[0].risk.eligible, true);
     assert.equal(body.pagination.count, 1);
-    assert.equal(body.data[0].evidence.source, 'solana');
   });
 
   await t.test('supports pagination and rejects invalid limits', async () => {
@@ -60,11 +70,12 @@ test('launch feed reads persisted on-chain records', async (t) => {
     assert.equal(page.json().data.length, 0);
   });
 
-  await t.test('looks up a launch by mint and returns 404 for an unknown mint', async () => {
-    const found = await app.inject({ method: 'GET', url: `/v1/tokens/${mint}` });
+  await t.test('token detail remains available for an unqualified token with its blockers', async () => {
+    const found = await app.inject({ method: 'GET', url: `/v1/tokens/${rejectedMint}` });
     assert.equal(found.statusCode, 200);
-    assert.equal(found.json().data.symbol, 'INT');
-    const missing = await app.inject({ method: 'GET', url: '/v1/tokens/11111111111111111111111111111112' });
+    assert.equal(found.json().data.risk.eligible, false);
+    assert.equal(found.json().data.risk.score, 69);
+    const missing = await app.inject({ method: 'GET', url: '/v1/tokens/11111111111111111111111111111113' });
     assert.equal(missing.statusCode, 404);
     const invalid = await app.inject({ method: 'GET', url: '/v1/tokens/not-a-mint' });
     assert.equal(invalid.statusCode, 400);
