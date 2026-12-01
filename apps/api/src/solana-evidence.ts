@@ -118,6 +118,7 @@ export async function collectSolanaRiskFeatures(
     }
   }
 
+  const supply = rawAmount(supplyResult?.amount);
   const curveState = decodePumpBondingCurve(curveAccount, args.programId);
   if (curveState && supply !== null && curveState.tokenTotalSupply === supply) {
     // This verifies positive, live SOL/token reserves on the Pump curve. It does
@@ -130,7 +131,6 @@ export async function collectSolanaRiskFeatures(
   // getTokenLargestAccounts returns token accounts, not wallets. Aggregate by the
   // parsed token-account owner and only claim full concentration coverage when
   // the returned accounts account for the entire mint supply.
-  const supply = rawAmount(supplyResult?.amount);
   if (supply !== null && supply > 0n && largestResult?.length && largestResult.length <= 20
     && largestResult.every((item) => typeof item.address === 'string' && rawAmount(item.amount) !== null)) {
     const addresses = largestResult.map((item) => item.address as string);
