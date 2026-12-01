@@ -4,13 +4,26 @@ Evidence-based risk scanning for newly launched pump.fun tokens.
 
 > RugGuard identifies risk signals. It does not guarantee that a token is safe.
 
-## Planned structure
+## Project structure
 
-- `apps/mobile` — Expo / React Native app
-- `apps/api` — Node.js API, launch ingestion, risk engine, and ML pipeline
-- `packages/shared` — shared types and schemas
+- `apps/mobile` — planned Expo / React Native app
+- `apps/api` — Node.js API, launch ingestion, risk engine, and authentication
+- `packages/shared` — planned shared types and schemas
 - `docs` — architecture and deployment documentation
 
-## Getting started
+## API development
 
-Development setup will be added with the initial implementation.
+Requirements: Node.js 20+ and PostgreSQL.
+
+1. Create a PostgreSQL database.
+2. Apply the authentication schema: `psql "$DATABASE_URL" -f apps/api/migrations/001_auth.sql`.
+3. Copy `apps/api/.env.example` to `apps/api/.env`.
+4. Set `DATABASE_URL`, `JWT_ACCESS_SECRET` (at least 32 random bytes), and the allowed browser origins in `CORS_ORIGINS`.
+5. Run `npm install` from the repository root.
+6. Start the API with `npm run dev:api`.
+
+Authentication endpoints and token handling are documented in [docs/authentication.md](docs/authentication.md).
+
+## Product policy
+
+RugGuard's current scanning endpoints are public. The authentication work adds free user accounts only; it does not add paid subscriptions, billing, checkout, or premium feature restrictions.
