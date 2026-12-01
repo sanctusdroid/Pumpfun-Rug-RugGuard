@@ -6,7 +6,7 @@ type Launch = {
   name: string;
   symbol: string;
   launchedAt: string;
-  risk: { level: 'unknown' | 'low' | 'medium' | 'high'; score: number; confidence: 'low' | 'medium' | 'high'; reasons: string[] };
+  risk: { level: 'unknown' | 'low' | 'medium' | 'high'; score: number | null; confidence: 'low' | 'medium' | 'high'; reasons: string[] };
 };
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3001';
@@ -59,7 +59,7 @@ export default function App() {
             <View style={styles.card}>
               <View style={styles.tokenRow}>
                 <View><Text style={styles.tokenName}>{item.name}</Text><Text style={styles.symbol}>{item.symbol}</Text></View>
-                <View style={styles.score}><Text style={[styles.risk, { color: riskColor(item.risk.level) }]}>{item.risk.level.toUpperCase()}</Text><Text style={styles.scoreText}>{item.risk.score}/100</Text></View>
+                <View style={styles.score}><Text style={[styles.risk, { color: riskColor(item.risk.level) }]}>{item.risk.level.toUpperCase()}</Text><Text style={styles.scoreText}>{item.risk.score === null ? 'Not scored' : `${item.risk.score}/100`}</Text></View>
               </View>
               <Text style={styles.reason}>{item.risk.reasons.join(' · ')}</Text>
               <Text style={styles.mint} numberOfLines={1}>{item.mint}</Text>

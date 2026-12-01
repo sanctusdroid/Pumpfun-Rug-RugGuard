@@ -28,6 +28,11 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-rugguard}:${POSTGRES_PASSWORD:-rugguard-local}@db:5432/${POSTGRES_DB:-rugguard}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      INDEXER_ENABLED: ${INDEXER_ENABLED:-false}
+      SOLANA_RPC_HTTP_URL: ${SOLANA_RPC_HTTP_URL:-https://api.mainnet-beta.solana.com}
+      SOLANA_RPC_WS_URL: ${SOLANA_RPC_WS_URL:-wss://api.mainnet-beta.solana.com}
+      SOLANA_COMMITMENT: ${SOLANA_COMMITMENT:-confirmed}
+      PUMP_PROGRAM_ID: ${PUMP_PROGRAM_ID:-6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P}
     ports:
       - "${API_PORT:-3001}:3001"
     depends_on:
