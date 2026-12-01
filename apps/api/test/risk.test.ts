@@ -55,3 +55,11 @@ test('unknown optional evidence lowers coverage and never earns points', () => {
   assert.equal(result.eligible, true);
   assert.equal(result.score, 90);
 });
+
+test('rejects negative, non-finite and above-limit holder concentration as critical evidence failures', () => {
+  for (const concentration of [-1, Number.NaN, Number.POSITIVE_INFINITY, 35.01]) {
+    const result = assessRisk({ ...complete, holderConcentrationPct: concentration });
+    assert.equal(result.eligible, false);
+    assert.ok(result.blockers.some((item) => item.includes('Holder concentration')));
+  }
+});
