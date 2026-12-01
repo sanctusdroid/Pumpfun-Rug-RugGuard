@@ -119,3 +119,18 @@ test('rounds holder concentration upward so values just above 35% cannot pass th
   const result = await collectSolanaRiskFeatures(rpc, { mint, bondingCurve: curveAddress, programId });
   assert.equal(result.holderConcentrationPct, 35.01);
 });
+
+test('rejects parsed token-account data when the outer account owner is not the SPL program', async () => {
+  const rpc = new MockRpc((method, params) => {
+    if (method === 'getAccountInfo') return params[0] === mint ? mintAccount() : curve;
+    if (method === 'getTokenSupply') return { amount: '1000' };
+    if (method === 'getTokenLargestAccounts') return [{ address: 'TokenAccountA1111111111111111111111111111', amount: '1000' }];
+    if (method === 'getMultipleAccounts') return [{
+      ...tokenAccount('WalletA11111111111111111111111111111111'),
+      owner: '11111111111111111111111111111111'
+    }];
+    return null;
+  });
+  const result = await collectSolanaRiskFeatures(rpc, { mint, bondingCurve: curveAddress, programId });
+  assert.equal(result.holderConcentrationPct, null);
+});
