@@ -119,7 +119,7 @@ export async function collectSolanaRiskFeatures(
       }
       if (valid && total === supply) {
         const largestWallet = [...balancesByOwner.values()].reduce((max, value) => value > max ? value : max, 0n);
-        unknown.holderConcentrationPct = Number((largestWallet * 10_000n) / supply) / 100;
+        unknown.holderConcentrationPct = Number((largestWallet * 10_000n + supply - 1n) / supply) / 100;
       }
     }
   }
