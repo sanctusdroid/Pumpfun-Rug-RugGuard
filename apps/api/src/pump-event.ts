@@ -105,11 +105,28 @@ export function decodePumpCreateEvent(encoded: string): PumpCreateEvent | null {
   }
 }
 
-export function findPumpCreateEvents(logMessages: string[] | null | undefined): PumpCreateEvent[] {
+export function findPumpCreateEvents(
+  logMessages: string[] | null | undefined,
+  programId = PUMP_PROGRAM_ID
+): PumpCreateEvent[] {
   if (!logMessages) return [];
   const events: PumpCreateEvent[] = [];
-  for (const line of logMessages) {
-    const match = /^Program data: ([A-Za-z0-9+/]+={0,2})$/.exec(line.trim());
+  const programStack: string[] = [];
+  for (const rawLine of logMessages) {
+    const line = rawLine.trim();
+    const invoke = /^Program ([1-9A-HJ-NP-Za-km-z]{32,44}) invoke \[\d+\]$/.exec(line);
+    if (invoke) {
+      programStack.push(invoke[1]);
+      continue;
+    }
+    const completion = /^Program ([1-9A-HJ-NP-Za-km-z]{32,44}) (?:success|failed:.*)$/.exec(line);
+    if (completion) {
+      const index = programStack.lastIndexOf(completion[1]);
+      if (index >= 0) programStack.length = index;
+      continue;
+    }
+    if (programStack.at(-1) !== programId) continue;
+    const match = /^Program data: ([A-Za-z0-9+/]+={0,2})$/.exec(line);
     if (!match) continue;
     const event = decodePumpCreateEvent(match[1]);
     if (event) events.push(event);
