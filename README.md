@@ -25,9 +25,7 @@ Evidence-based risk scanning for newly launched pump.fun tokens.
 2. Replace `JWT_ACCESS_SECRET` with at least 32 random bytes and change the sample database password.
 3. Start PostgreSQL and the API: `docker compose up --build`.
 4. Check the API: `curl http://localhost:3001/health`.
-5. The initial database migrations are applied automatically when PostgreSQL creates a new data volume. For an existing volume, apply any new SQL migration manually in numeric order, for example `psql "$DATABASE_URL" -f apps/api/migrations/004_risk_assessments.sql`.
-
-The database container applies all numbered migrations (001–005) on first initialization. For an existing volume, apply migration 005 manually: `psql "$DATABASE_URL" -f apps/api/migrations/005_watchlists_notifications.sql`.
+5. The database container applies numbered migrations on first initialization. Existing database volumes must apply each newly added migration once, in numeric order.
 
 ## Live Pump.fun launch ingestion
 
@@ -35,35 +33,43 @@ The indexer is opt-in. Set `INDEXER_ENABLED=true` and configure `SOLANA_RPC_HTTP
 
 The indexer subscribes to logs mentioning the Pump.fun program ID, fetches each transaction at the configured `SOLANA_COMMITMENT` (`confirmed` by default), decodes the Anchor `CreateEvent` payload, and stores the verified launch event. Duplicate mints are ignored. The WebSocket reconnects with bounded exponential backoff.
 
-**Coverage limitation:** this first indexer slice resumes live subscriptions after reconnect but does not backfill transactions missed while the process or connection was offline. A later checkpointed backfill worker is needed for gap-free historical coverage. Event fields not yet modeled individually are retained as base64 trailing event data.
+**Coverage limitation:** this indexer resumes live subscriptions after reconnect but does not yet backfill transactions missed while the process or connection was offline. Historical gap recovery remains a separate operational task; do not treat the live feed as a complete chain history.
 
 ### On-chain evidence collection
 
 For each newly indexed launch, the API requests parsed mint-account data, token supply, the largest token accounts, and the Pump bonding-curve account from the configured Solana HTTP RPC. Mint/freeze authority status is recorded only when the mint account is owned by the SPL Token or Token-2022 program and parses as a mint. Holder concentration is recorded only when every returned largest token account is valid for the mint and their balances sum to the full mint supply; token accounts are aggregated by wallet owner. If the top-20 account list does not cover the entire supply, concentration remains unknown rather than being estimated.
 
-The collector decodes the stable Pump bonding-curve account prefix (discriminator, real token reserves, real SOL reserves, total supply, and completion flag). It verifies on-curve liquidity evidence only when the account is Pump-owned, the discriminator and layout are valid, the curve supply matches the mint supply, the curve is not complete, and both real reserve balances are positive. This is evidence of reserves on the Pump bonding curve, not a guarantee of executable exit liquidity or evidence about a migrated PumpSwap pool. Wrong-owner, malformed, mismatched, or unavailable account data remains unknown. Creator-history evidence now reports the number of earlier launches and earliest observed launch time for the creator from this indexer's own `launches` table. This is explicitly partial indexed history, not a complete wallet history or a rug-outcome verdict; `creatorHistoryClear` remains unknown until reliable outcome data exists. Trading distribution samples up to 30 recent transactions mentioning the bonding curve, parses token-balance changes, and reports sample size, unique wallets, and the largest wallet's share of observed token activity. It only marks distribution healthy/unhealthy after at least 20 valid Pump-program transactions and five distinct wallets; smaller, malformed, unavailable, or incomplete samples remain unknown. A missing or unhealthy trading-distribution result is a critical eligibility blocker, even if the numerical quality score would otherwise pass. These bounded metrics are screening signals, not proof of organic trading or absence of wash trading. RPC errors and incomplete coverage remain unknown. The qualified feed may remain empty whenever critical evidence is incomplete; no score is fabricated to meet the 70–99 threshold. The discovery endpoint continues to return only tokens with a verified 70–99 quality score. That score is a screening quality indicator, not a rug-free probability or guarantee.
+The collector decodes the stable Pump bonding-curve account prefix and verifies on-curve reserve evidence only when the owner, discriminator, layout, supply match, completion flag, and positive real reserves all validate. This is not a guarantee of executable exit liquidity or migrated PumpSwap liquidity. Creator history is limited to RugGuard-indexed launches and is not a rug-outcome verdict. Trading distribution samples up to 30 recent transactions and only classifies after at least 20 valid Pump-program transactions and five distinct wallets. These bounded metrics are not proof of organic trading or absence of wash trading. RPC errors and incomplete coverage remain unknown. The qualified feed may remain empty whenever critical evidence is incomplete; no score is fabricated to meet the 70–99 threshold. The score is a screening quality indicator, not a rug-free probability or guarantee.
 
-The public launch endpoints read indexed records:
+Public launch endpoints:
 - `GET /v1/launches?limit=50&offset=0`
 - `GET /v1/tokens/:mint`
 
-No launch data is fabricated when the indexer is disabled or has not indexed any events.
-
 ## Stage 4: watchlists and notifications
 
-Sign in or create a free account in the Expo app. Save indexed tokens to a private per-user watchlist; duplicate saves are idempotent and users can only read or remove their own entries. The API stores notification preferences, Expo push tokens, and in-app notification history. On subsequent risk-assessment changes, watched users can receive deduplicated alerts for score/evidence changes, newly detected critical blockers, or loss of 70–99 eligibility. The first assessment does not generate a change alert. Push delivery uses the free Expo Push Service; register a device from the Alerts tab after granting OS notification permission. Configure `EXPO_PUBLIC_EAS_PROJECT_ID` with the project ID from your own Expo/EAS project and use an EAS development or production build for remote push. Expo acceptance is recorded as `submitted`, not as proof the device displayed the alert. If no device token is registered, the event remains queued. This MVP does not yet run a periodic reassessment scheduler: notifications are generated when the indexer or another caller writes a later assessment. Apply migration 005 to existing databases before using these endpoints.
+Free authenticated accounts can save indexed tokens to a private per-user watchlist. The API stores notification preferences, Expo push tokens, and in-app notification history. Subsequent risk changes can generate deduplicated alerts. Push delivery uses the free Expo Push Service. Configure `EXPO_PUBLIC_EAS_PROJECT_ID` in the mobile app's environment and use an EAS development or production build for remote push. Expo ticket acceptance is recorded as `submitted`, not as proof the device displayed the alert. Apply migration 005 to existing databases before using these endpoints.
+
+## Stage 5: production workers and reliability
+
+Apply migration 006 to existing databases before enabling Stage 5 workers:
+
+```sh
+psql "$DATABASE_URL" -f apps/api/migrations/006_production_workers.sql
+```
+
+Set `PRODUCTION_WORKERS_ENABLED=true` to enable two bounded background loops in the API process:
+
+- **Periodic reassessment:** scans oldest/stalest indexed launches in batches (default 25), refreshing on-chain evidence every 15 minutes by default. Each launch is assessed independently; transient errors are logged and do not mark missing evidence as safe. Reassessment can generate watchlist alerts when evidence changes.
+- **Notification retry:** checks queued Expo notifications every 30 seconds by default. Events are claimed with row locking to avoid concurrent submissions, retried with capped exponential backoff, and marked failed after eight attempts. Expo's `DeviceNotRegistered` response removes the stale device token. `submitted` means Expo accepted a ticket, not confirmed device delivery.
+
+Tune `REASSESS_INTERVAL_MS`, `RISK_STALE_AFTER_MS`, `REASSESS_BATCH_SIZE` (maximum 100), and `NOTIFICATION_RETRY_INTERVAL_MS` as needed. Workers are disabled by default. Run one API worker-enabled replica initially: reassessment has an in-process overlap guard, while notification rows use database row locks. This release does not yet provide a historical launch backfill worker or external metrics/alerting; WebSocket downtime can still create launch-history gaps. `GET /health` now checks PostgreSQL and returns HTTP 503 when the database is unavailable.
 
 ## Run the Expo app
 
 1. Install workspace dependencies from the repository root: `npm install`.
 2. Copy `apps/mobile/.env.example` to `apps/mobile/.env`.
-3. Set `EXPO_PUBLIC_API_URL` to an address reachable from the device:
-   - Android emulator: `http://10.0.2.2:3001`
-   - iOS simulator: `http://localhost:3001`
-   - Physical phone: use your development computer's LAN IP address.
+3. Set `EXPO_PUBLIC_API_URL` to an address reachable from the device (Android emulator: `http://10.0.2.2:3001`; iOS simulator: `http://localhost:3001`; physical phone: your development computer's LAN IP).
 4. Start Expo: `npm run dev:mobile`.
-
-For local API development without Docker, set `DATABASE_URL` and `JWT_ACCESS_SECRET` in `apps/api/.env`, apply migrations 001 through 005, and run `npm run dev:api`.
 
 ## Quality checks
 
@@ -75,7 +81,3 @@ For local API development without Docker, set `DATABASE_URL` and `JWT_ACCESS_SEC
 ## Product policy
 
 Launch scanning and user accounts are free. This MVP does not include paid subscriptions, billing, checkout, or premium feature restrictions.
-
-## Current implementation status
-
-The foundation stage provides the Expo app, API/authentication service, PostgreSQL and Docker setup. Stage 2 adds live Pump.fun creation-event ingestion and a database-backed launch feed. The selective-discovery scoring foundation adds versioned risk assessments and filters the app feed to eligible 70–99 quality-score candidates. The evidence collectors verify mint/freeze authority, complete holder-concentration coverage, active Pump bonding-curve reserves, indexed creator launch history, and a bounded recent trading-distribution sample. Creator rug outcomes remain unknown because indexed launch counts do not establish whether prior tokens rugged. Stage 4 adds authenticated per-user watchlists, notification controls, in-app alert history, and Expo push delivery for subsequent assessment changes.
