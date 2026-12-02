@@ -74,7 +74,7 @@ const launchSelect = `SELECT l.mint, l.name, l.symbol, l.uri, l.bonding_curve, l
   ra.blockers AS risk_blockers, ra.features AS risk_features
   FROM launches l
   LEFT JOIN LATERAL (
-    SELECT score, confidence, coverage_pct, scoring_version, eligible, reasons, blockers
+    SELECT score, confidence, coverage_pct, scoring_version, eligible, reasons, blockers, features
     FROM risk_assessments WHERE mint = l.mint
     ORDER BY assessed_at DESC LIMIT 1
   ) ra ON TRUE`;
