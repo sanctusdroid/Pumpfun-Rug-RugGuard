@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import type { Pool } from 'pg';
 import type { RiskFeatures } from './risk.js';
 import { persistRiskAssessment } from './risk-pipeline.js';
@@ -47,6 +48,39 @@ function parsedInfo(account: RpcAccount | null, expectedType: string): Record<st
   return account.data.parsed.info;
 }
 
+
+const BONDING_CURVE_DISCRIMINATOR = Buffer.from([23, 183, 248, 55, 96, 216, 172, 96]);
+
+export interface PumpBondingCurveState {
+  realTokenReserves: bigint;
+  realSolReserves: bigint;
+  tokenTotalSupply: bigint;
+  complete: boolean;
+}
+
+export function decodePumpBondingCurve(
+  account: RpcAccount | null,
+  programId: string
+): PumpBondingCurveState | null {
+  if (!account || account.owner !== programId || account.executable) return null;
+  if (!Array.isArray(account.data) || account.data[1] !== 'base64'
+    || typeof account.data[0] !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(account.data[0])) {
+    return null;
+  }
+  const data = Buffer.from(account.data[0], 'base64');
+  // The stable prefix through the creator field is 81 bytes. Newer account
+  // versions may append fields, so accept longer buffers and decode this prefix.
+  if (data.length < 81 || !data.subarray(0, 8).equals(BONDING_CURVE_DISCRIMINATOR)) return null;
+  const completeByte = data.readUInt8(48);
+  if (completeByte !== 0 && completeByte !== 1) return null;
+  return {
+    realTokenReserves: data.readBigUInt64LE(24),
+    realSolReserves: data.readBigUInt64LE(32),
+    tokenTotalSupply: data.readBigUInt64LE(40),
+    complete: completeByte === 1
+  };
+}
+
 function rawAmount(value: unknown): bigint | null {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
   try { return BigInt(value); } catch { return null; }
@@ -84,20 +118,19 @@ export async function collectSolanaRiskFeatures(
     }
   }
 
-  if (curveAccount) {
-    const rawData = curveAccount.data;
-    const hasAccountData = Array.isArray(rawData) && typeof rawData[0] === 'string' && rawData[0].length > 0;
-    // Account ownership/existence alone does not prove usable liquidity. Keep this
-    // unknown until the Pump bonding-curve state and real reserves are decoded.
-    if (curveAccount.owner !== args.programId || Number(curveAccount.lamports ?? 0) <= 0 || !hasAccountData) {
-      unknown.liquidityEvidenceVerified = false;
-    }
+  const supply = rawAmount(supplyResult?.amount);
+  const curveState = decodePumpBondingCurve(curveAccount, args.programId);
+  if (curveState && supply !== null && curveState.tokenTotalSupply === supply) {
+    // This verifies positive, live SOL/token reserves on the Pump curve. It does
+    // not claim that a migrated PumpSwap pool or secondary-market liquidity exists.
+    unknown.liquidityEvidenceVerified = !curveState.complete
+      && curveState.realSolReserves > 0n
+      && curveState.realTokenReserves > 0n;
   }
 
   // getTokenLargestAccounts returns token accounts, not wallets. Aggregate by the
   // parsed token-account owner and only claim full concentration coverage when
   // the returned accounts account for the entire mint supply.
-  const supply = rawAmount(supplyResult?.amount);
   if (supply !== null && supply > 0n && largestResult?.length && largestResult.length <= 20
     && largestResult.every((item) => typeof item.address === 'string' && rawAmount(item.amount) !== null)) {
     const addresses = largestResult.map((item) => item.address as string);
