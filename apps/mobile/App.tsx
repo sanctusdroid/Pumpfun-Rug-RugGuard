@@ -122,10 +122,16 @@ export default function App() {
       const projectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
       const token = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
       await api('/v1/push-devices', { method: 'POST', body: JSON.stringify({ expoPushToken: token.data }) });
+      await SecureStore.setItemAsync('rugguard_expo_push_token', token.data);
       setPushStatus('Push notifications registered on this device.');
     } catch (err) { setPushStatus(err instanceof Error ? err.message : 'Could not enable push notifications'); }
   };
   const signOut = async () => {
+    try {
+      const deviceToken = await SecureStore.getItemAsync('rugguard_expo_push_token');
+      if (deviceToken) await api('/v1/push-devices', { method: 'DELETE', body: JSON.stringify({ expoPushToken: deviceToken }) });
+      await SecureStore.deleteItemAsync('rugguard_expo_push_token');
+    } catch { /* token cleanup is best effort */ }
     try { await fetch(API_URL + '/v1/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ refreshToken: session?.refreshToken }) }); } catch { /* continue local sign-out */ }
     await persistSession(null); setWatchlist([]); setNotices([]);
   };
@@ -176,7 +182,7 @@ export default function App() {
       ) : (
         <FlatList data={notices} keyExtractor={(item) => item.id} contentContainerStyle={styles.list}
           ListHeaderComponent={<View style={styles.panel}><Text style={styles.sectionTitle}>Notification settings</Text>
-            {([['enabled', 'Push alerts'], ['scoreChanges', 'Quality score changes'], ['eligibilityLost', 'Token loses qualification'], ['criticalRisks', 'New critical risk evidence']] as [keyof Preferences, string][]).map(([key, label]) => <View key={key} style={styles.setting}><Text style={styles.muted}>{label}</Text><Switch value={prefs[key]} onValueChange={(value) => void changePref(key, value)} /></View>)}
+            {([['enabled', 'Push alerts'], ['scoreChanges', 'Score / evidence updates'], ['eligibilityLost', 'Token loses qualification'], ['criticalRisks', 'New critical risk evidence']] as [keyof Preferences, string][]).map(([key, label]) => <View key={key} style={styles.setting}><Text style={styles.muted}>{label}</Text><Switch value={prefs[key]} onValueChange={(value) => void changePref(key, value)} /></View>)}
             <Pressable style={styles.primary} onPress={() => void enablePush()}><Text style={styles.buttonText}>Enable push on this device</Text></Pressable>
             {pushStatus ? <Text style={styles.hint}>{pushStatus}</Text> : null}
             <Text style={styles.hint}>Expo acceptance means submitted to the push service, not confirmed displayed on your device.</Text>
