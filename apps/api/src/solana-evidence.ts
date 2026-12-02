@@ -12,7 +12,42 @@ type RpcAccount = {
   lamports?: number;
   data?: { program?: string; parsed?: { type?: string; info?: Record<string, unknown> } } | [string, string];
 };
-type RpcResponse<T> = { result?: { value?: T } | T; error?: { message?: string } };
+type RpcResponse<T> = { result?: { value?: T } | T; error?: { code?: number; message?: string } };
+type RpcGate = { tail: Promise<void>; nextStartAt: number };
+const rpcGates = new Map<string, RpcGate>();
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function scheduledRpcFetch(
+  endpoint: string,
+  fetcher: typeof fetch,
+  init: RequestInit,
+  minIntervalMs: number
+): Promise<Response> {
+  let gate = rpcGates.get(endpoint);
+  if (!gate) {
+    gate = { tail: Promise.resolve(), nextStartAt: 0 };
+    rpcGates.set(endpoint, gate);
+  }
+  const currentGate = gate;
+  const task = currentGate.tail.then(async () => {
+    const delay = Math.max(0, currentGate.nextStartAt - Date.now());
+    if (delay > 0) await wait(delay);
+    currentGate.nextStartAt = Date.now() + minIntervalMs;
+    return fetcher(endpoint, init);
+  });
+  currentGate.tail = task.then(() => undefined, () => undefined);
+  return task;
+}
+
+function retryAfterMs(response: Response, attempt: number): number {
+  const header = response.headers.get('retry-after');
+  const seconds = header === null ? NaN : Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 5_000);
+  return Math.min(250 * 2 ** attempt, 5_000);
+}
 type TokenBalance = {
   accountIndex: number;
   mint: string;
@@ -34,27 +69,63 @@ export interface EvidenceRpc {
 }
 
 export class SolanaEvidenceRpc implements EvidenceRpc {
-  constructor(private readonly endpoint: string, private readonly fetcher: typeof fetch = fetch) {}
+  private readonly minIntervalMs: number;
+  private readonly maxRetries: number;
+
+  constructor(
+    private readonly endpoint: string,
+    private readonly fetcher: typeof fetch = fetch,
+    options: { minIntervalMs?: number; maxRetries?: number } = {}
+  ) {
+    const configuredInterval = Number(process.env.SOLANA_RPC_MIN_INTERVAL_MS ?? 200);
+    const configuredRetries = Number(process.env.SOLANA_RPC_MAX_RETRIES ?? 2);
+    this.minIntervalMs = options.minIntervalMs
+      ?? (Number.isFinite(configuredInterval) && configuredInterval >= 0 ? Math.min(configuredInterval, 5_000) : 200);
+    this.maxRetries = options.maxRetries
+      ?? (Number.isInteger(configuredRetries) && configuredRetries >= 0 ? Math.min(configuredRetries, 5) : 2);
+  }
 
   async call<T>(method: string, params: unknown[]): Promise<T | null> {
-    try {
-      const response = await this.fetcher(this.endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: method, method, params }),
-        signal: AbortSignal.timeout(8_000)
-      });
-      if (!response.ok) return null;
-      const payload = await response.json() as RpcResponse<T>;
-      if (payload.error || payload.result === undefined || payload.result === null) return null;
-      const result = payload.result;
-      if (typeof result === 'object' && result !== null && 'value' in result) {
-        return (result as { value?: T }).value ?? null;
+    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      try {
+        const response = await scheduledRpcFetch(this.endpoint, this.fetcher, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: method, method, params }),
+          signal: AbortSignal.timeout(8_000)
+        }, this.minIntervalMs);
+
+        if (!response.ok) {
+          const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+          if (retryable && attempt < this.maxRetries) {
+            await wait(retryAfterMs(response, attempt));
+            continue;
+          }
+          return null;
+        }
+
+        const payload = await response.json() as RpcResponse<T>;
+        if (payload.error) {
+          const retryable = payload.error.code === -32005
+            || /rate.?limit|too many requests/i.test(payload.error.message ?? '');
+          if (retryable && attempt < this.maxRetries) {
+            await wait(Math.min(250 * 2 ** attempt, 5_000));
+            continue;
+          }
+          return null;
+        }
+        if (payload.result === undefined || payload.result === null) return null;
+        const result = payload.result;
+        if (typeof result === 'object' && result !== null && 'value' in result) {
+          return (result as { value?: T }).value ?? null;
+        }
+        return result as T;
+      } catch {
+        if (attempt >= this.maxRetries) return null;
+        await wait(Math.min(250 * 2 ** attempt, 5_000));
       }
-      return result as T;
-    } catch {
-      return null;
     }
+    return null;
   }
 }
 
