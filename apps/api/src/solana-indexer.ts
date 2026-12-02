@@ -144,38 +144,13 @@ export class PumpLaunchIndexer {
   }
 
   private async getTransaction(signature: string): Promise<RpcTransaction | null> {
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      const response = await fetch(this.config.httpUrl, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: this.requestId++,
-          method: 'getTransaction',
-          params: [signature, {
-            encoding: 'json',
-            commitment: this.commitment,
-            maxSupportedTransactionVersion: 0
-          }]
-        })
-      });
-      if (response.status === 429 || response.status >= 500) {
-        if (attempt < 3) {
-          const retryAfter = Number(response.headers.get('retry-after'));
-          const delay = Number.isFinite(retryAfter) && retryAfter > 0
-            ? Math.min(retryAfter * 1000, 10_000)
-            : 500 * (attempt + 1);
-          await new Promise((resolve) => setTimeout(resolve, delay));
-          continue;
-        }
+    return this.evidenceRpc.call<RpcTransaction>('getTransaction', [
+      signature, {
+        encoding: 'json',
+        commitment: this.commitment,
+        maxSupportedTransactionVersion: 0
       }
-      if (!response.ok) throw new Error(`Solana RPC HTTP ${response.status}`);
-      const payload = await response.json() as { result: RpcTransaction | null; error?: { message?: string } };
-      if (payload.error) throw new Error(payload.error.message ?? 'Solana getTransaction failed');
-      if (payload.result) return payload.result;
-      if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
-    }
-    return null;
+    ]);
   }
 }
 
