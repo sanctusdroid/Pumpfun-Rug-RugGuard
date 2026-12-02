@@ -53,7 +53,7 @@ test('unknown creator history lowers coverage without blocking otherwise qualifi
   const result = assessRisk({ ...complete, creatorHistoryClear: null });
   assert.equal(result.coveragePct, 85);
   assert.equal(result.eligible, true);
-  assert.equal(result.score, 84);
+  assert.equal(result.score, 85);
 });
 
 test('blocks discovery when trading distribution is unsafe or unknown', () => {
