@@ -6,6 +6,21 @@ type Launch = {
   name: string;
   symbol: string;
   launchedAt: string;
+  evidence?: {
+    creatorHistory?: {
+      priorLaunchesObserved: number | null;
+      firstSeenAt: string | null;
+      source: string | null;
+      verdict: string;
+    };
+    tradingDistribution?: {
+      healthy: boolean | null;
+      sampleSize: number | null;
+      uniqueTraders: number | null;
+      topWalletSharePct: number | null;
+      sampleWindow: string;
+    };
+  };
   risk: {
     level: 'unknown' | 'low' | 'medium' | 'high';
     score: number | null;
@@ -81,6 +96,26 @@ export default function App() {
               </View>
               <Text style={styles.reason}>{item.risk.reasons.join(' · ')}</Text>
               <Text style={styles.coverage}>Evidence coverage: {item.risk.coveragePct}% · Confidence: {item.risk.confidence}</Text>
+              <View style={styles.evidencePanel}>
+                <Text style={styles.evidenceHeading}>CREATOR HISTORY</Text>
+                <Text style={styles.evidenceText}>
+                  Earlier launches observed: {item.evidence?.creatorHistory?.priorLaunchesObserved ?? 'Unknown'} · Rug outcome: not verified
+                </Text>
+                <Text style={styles.evidenceHeading}>TRADING DISTRIBUTION</Text>
+                <Text style={styles.evidenceText}>
+                  {item.evidence?.tradingDistribution?.healthy === null || item.evidence?.tradingDistribution?.healthy === undefined
+                    ? 'Unknown / insufficient evidence'
+                    : item.evidence.tradingDistribution.healthy ? 'No major wallet concentration detected' : 'High wallet concentration detected'}
+                  {' · '}
+                  {item.evidence?.tradingDistribution?.sampleSize ?? 0} valid transactions · {item.evidence?.tradingDistribution?.uniqueTraders ?? 0} wallets
+                </Text>
+                {item.evidence?.tradingDistribution?.topWalletSharePct !== null
+                  && item.evidence?.tradingDistribution?.topWalletSharePct !== undefined ? (
+                  <Text style={styles.evidenceText}>
+                    Largest wallet activity share: {item.evidence.tradingDistribution.topWalletSharePct}%
+                  </Text>
+                ) : null}
+              </View>
               <Text style={styles.mint} numberOfLines={1}>{item.mint}</Text>
             </View>
           )}
@@ -112,6 +147,9 @@ const styles = StyleSheet.create({
   scoreText: { color: '#f8fafc', marginTop: 4, fontSize: 17, fontWeight: '800' },
   reason: { color: '#cbd5e1', marginTop: 14, fontSize: 13 },
   coverage: { color: '#9ca3b5', fontSize: 11, marginTop: 8 },
+  evidencePanel: { backgroundColor: '#10182a', borderRadius: 10, padding: 10, marginTop: 12, gap: 5 },
+  evidenceHeading: { color: '#8b9cff', fontSize: 9, fontWeight: '800', letterSpacing: 1, marginTop: 3 },
+  evidenceText: { color: '#cbd5e1', fontSize: 11, lineHeight: 16 },
   mint: { color: '#64748b', fontSize: 10, marginTop: 12 },
   notice: { backgroundColor: '#151d31', borderRadius: 14, padding: 16 },
   error: { color: '#fda4af' },
