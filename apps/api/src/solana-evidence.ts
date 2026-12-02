@@ -46,8 +46,12 @@ export class SolanaEvidenceRpc implements EvidenceRpc {
       });
       if (!response.ok) return null;
       const payload = await response.json() as RpcResponse<T>;
-      if (payload.error || !payload.result) return null;
-      return payload.result.value;
+      if (payload.error || payload.result === undefined || payload.result === null) return null;
+      const result = payload.result;
+      if (typeof result === 'object' && result !== null && 'value' in result) {
+        return (result as { value?: T }).value ?? null;
+      }
+      return result as T;
     } catch {
       return null;
     }
@@ -111,7 +115,7 @@ export interface TradingDistributionEvidence {
 
 function tokenAmount(balance: TokenBalance | undefined): bigint | null {
   const amount = balance?.uiTokenAmount?.amount;
-  return typeof amount === 'string' && /^\\d+$/.test(amount) ? BigInt(amount) : null;
+  return typeof amount === 'string' && /^\d+$/.test(amount) ? BigInt(amount) : null;
 }
 
 export async function collectTradingDistributionEvidence(
@@ -128,14 +132,20 @@ export async function collectTradingDistributionEvidence(
 
   const candidateSignatures = signatures
     .filter((item) => item && item.err === null && typeof item.signature === 'string')
-    .slice(0, 50);
-  const transactions = await Promise.all(candidateSignatures.map((item) =>
-    rpc.call<TradingTransaction>('getTransaction', [
-      item.signature, {
-        encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 0
-      }
-    ])
-  ));
+    .slice(0, 30);
+  const transactions: Array<TradingTransaction | null> = [];
+  // Keep RPC fan-out bounded so a launch cannot trigger dozens of concurrent requests.
+  for (let index = 0; index < candidateSignatures.length; index += 5) {
+    const batch = candidateSignatures.slice(index, index + 5);
+    const results = await Promise.all(batch.map((item) =>
+      rpc.call<TradingTransaction>('getTransaction', [
+        item.signature, {
+          encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 0
+        }
+      ])
+    ));
+    transactions.push(...results);
+  }
 
   const walletActivity = new Map<string, bigint>();
   let sampleSize = 0;
@@ -271,9 +281,31 @@ export async function collectSolanaRiskFeatures(
 export async function assessAndPersistLaunch(
   pool: Pool,
   rpc: EvidenceRpc,
-  args: { mint: string; bondingCurve: string; programId: string }
+  args: { mint: string; bondingCurve: string; programId: string; creator?: string }
 ): Promise<void> {
   const features = await collectSolanaRiskFeatures(rpc, args);
+  if (args.creator) {
+    const history = await pool.query<{
+      prior_launches: number | string;
+      first_seen_at: Date | string | null;
+    }>(
+      `SELECT COUNT(*) FILTER (WHERE mint <> $2)::int AS prior_launches,
+              MIN(block_time) AS first_seen_at
+       FROM launches WHERE creator = $1`,
+      [args.creator, args.mint]
+    );
+    const row = history.rows[0];
+    features.creatorPriorLaunches = row ? Number(row.prior_launches) : null;
+    features.creatorFirstSeenAt = row?.first_seen_at
+      ? new Date(row.first_seen_at).toISOString() : null;
+    features.creatorHistorySource = 'indexed_launches_only';
+    // Launch counts are not rug outcomes. Never label a creator clear from counts alone.
+  }
+  const trading = await collectTradingDistributionEvidence(rpc, args);
+  features.tradingDistributionHealthy = trading.healthy;
+  features.tradingSampleSize = trading.sampleSize;
+  features.tradingUniqueTraders = trading.uniqueTraders;
+  features.tradingTopWalletSharePct = trading.topWalletSharePct;
   await persistRiskAssessment(pool, args.mint, features);
 }
 
