@@ -7,6 +7,14 @@ export interface RiskFeatures {
   creatorHistoryClear: boolean | null;
   liquidityEvidenceVerified: boolean | null;
   tradingDistributionHealthy: boolean | null;
+  /** Earlier launches by this creator observed by this indexer, not a rug-history verdict. */
+  creatorPriorLaunches?: number | null;
+  creatorFirstSeenAt?: string | null;
+  creatorHistorySource?: 'indexed_launches_only' | null;
+  /** Metrics from the bounded recent Pump-curve transaction sample. */
+  tradingSampleSize?: number | null;
+  tradingUniqueTraders?: number | null;
+  tradingTopWalletSharePct?: number | null;
 }
 
 export interface RiskAssessment {
@@ -26,7 +34,7 @@ const RULES = [
   { key: 'holderConcentrationPct', weight: 20, label: 'Holder concentration is within limits', critical: true },
   { key: 'creatorHistoryClear', weight: 15, label: 'Creator history has no known adverse signals', critical: false },
   { key: 'liquidityEvidenceVerified', weight: 10, label: 'Liquidity evidence is verified', critical: false },
-  { key: 'tradingDistributionHealthy', weight: 10, label: 'Trading distribution appears healthy', critical: false }
+  { key: 'tradingDistributionHealthy', weight: 10, label: 'Trading distribution appears healthy', critical: true }
 ] as const;
 
 export function assessRisk(features: RiskFeatures): RiskAssessment {

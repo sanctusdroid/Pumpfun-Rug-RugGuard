@@ -49,11 +49,19 @@ test('requires at least 80% evidence coverage before discovery eligibility', () 
   assert.equal(result.eligible, false);
 });
 
-test('unknown optional evidence lowers coverage and never earns points', () => {
-  const result = assessRisk({ ...complete, tradingDistributionHealthy: null });
-  assert.equal(result.coveragePct, 90);
+test('unknown creator history lowers coverage without blocking otherwise qualified evidence', () => {
+  const result = assessRisk({ ...complete, creatorHistoryClear: null });
+  assert.equal(result.coveragePct, 85);
   assert.equal(result.eligible, true);
-  assert.equal(result.score, 90);
+  assert.equal(result.score, 85);
+});
+
+test('blocks discovery when trading distribution is unsafe or unknown', () => {
+  for (const tradingDistributionHealthy of [false, null]) {
+    const result = assessRisk({ ...complete, tradingDistributionHealthy });
+    assert.equal(result.eligible, false);
+    assert.ok(result.blockers.some((item) => item.toLowerCase().includes('trading distribution')));
+  }
 });
 
 test('rejects negative, non-finite and above-limit holder concentration as critical evidence failures', () => {

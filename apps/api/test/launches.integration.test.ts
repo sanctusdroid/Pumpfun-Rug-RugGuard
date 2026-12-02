@@ -45,7 +45,9 @@ test('discovery feed includes only eligible launches with scores from 70 to 99',
   await pool.query(
     `INSERT INTO risk_assessments
       (mint, scoring_version, score, eligible, confidence, coverage_pct, features, reasons, blockers)
-     VALUES ($1,'rugguard-v1',89,TRUE,'high',100,'{}','["Mint authority is revoked"]','[]'),
+     VALUES ($1,'rugguard-v1',89,TRUE,'high',100,
+              '{"creatorPriorLaunches":2,"creatorFirstSeenAt":"2026-11-01T00:00:00.000Z","creatorHistorySource":"indexed_launches_only","tradingDistributionHealthy":true,"tradingSampleSize":24,"tradingUniqueTraders":9,"tradingTopWalletSharePct":22.5}',
+              '["Mint authority is revoked"]','[]'),
             ($2,'rugguard-v1',69,FALSE,'medium',90,'{}','[]','["Score below threshold"]')`,
     [mint, rejectedMint]
   );
@@ -59,6 +61,10 @@ test('discovery feed includes only eligible launches with scores from 70 to 99',
     assert.equal(body.data[0].risk.score, 89);
     assert.equal(body.data[0].risk.scoreType, 'quality');
     assert.equal(body.data[0].risk.eligible, true);
+    assert.equal(body.data[0].evidence.creatorHistory.priorLaunchesObserved, 2);
+    assert.equal(body.data[0].evidence.creatorHistory.verdict, 'unknown');
+    assert.equal(body.data[0].evidence.tradingDistribution.healthy, true);
+    assert.equal(body.data[0].evidence.tradingDistribution.sampleSize, 24);
     assert.equal(body.pagination.count, 1);
   });
 
