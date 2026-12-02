@@ -124,7 +124,7 @@ function parseBody<T>(schema: z.ZodType<T>, body: unknown): T | null {
   return result.success ? result.data : null;
 }
 
-async function requireAuth(pool: Pool, request: FastifyRequest): Promise<void> {
+export async function requireAuth(pool: Pool, request: FastifyRequest): Promise<void> {
   const header = request.headers.authorization;
   if (!header?.startsWith('Bearer ')) {
     throw Object.assign(new Error('Authentication required'), { statusCode: 401 });
