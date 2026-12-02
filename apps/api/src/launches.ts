@@ -9,6 +9,8 @@ const querySchema = z.object({
 const mintSchema = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
 
 function serializeLaunch(row: Record<string, unknown>) {
+  const riskFeatures = row.risk_features && typeof row.risk_features === 'object'
+    ? row.risk_features as Record<string, unknown> : {};
   const score = row.risk_score === null || row.risk_score === undefined ? null : Number(row.risk_score);
   return {
     mint: row.mint,
@@ -40,7 +42,26 @@ function serializeLaunch(row: Record<string, unknown>) {
       virtualTokenReserves: String(row.virtual_token_reserves),
       virtualSolReserves: String(row.virtual_sol_reserves),
       realTokenReserves: String(row.real_token_reserves),
-      tokenTotalSupply: String(row.token_total_supply)
+      tokenTotalSupply: String(row.token_total_supply),
+      creatorHistory: {
+        priorLaunchesObserved: typeof riskFeatures.creatorPriorLaunches === 'number'
+          ? riskFeatures.creatorPriorLaunches : null,
+        firstSeenAt: typeof riskFeatures.creatorFirstSeenAt === 'string'
+          ? riskFeatures.creatorFirstSeenAt : null,
+        source: riskFeatures.creatorHistorySource ?? null,
+        verdict: 'unknown'
+      },
+      tradingDistribution: {
+        healthy: typeof riskFeatures.tradingDistributionHealthy === 'boolean'
+          ? riskFeatures.tradingDistributionHealthy : null,
+        sampleSize: typeof riskFeatures.tradingSampleSize === 'number'
+          ? riskFeatures.tradingSampleSize : null,
+        uniqueTraders: typeof riskFeatures.tradingUniqueTraders === 'number'
+          ? riskFeatures.tradingUniqueTraders : null,
+        topWalletSharePct: typeof riskFeatures.tradingTopWalletSharePct === 'number'
+          ? riskFeatures.tradingTopWalletSharePct : null,
+        sampleWindow: 'up to 30 recent Pump bonding-curve transactions'
+      }
     }
   };
 }
@@ -50,7 +71,7 @@ const launchSelect = `SELECT l.mint, l.name, l.symbol, l.uri, l.bonding_curve, l
   l.virtual_token_reserves, l.virtual_sol_reserves, l.real_token_reserves, l.token_total_supply,
   ra.score AS risk_score, ra.confidence AS risk_confidence, ra.coverage_pct AS risk_coverage_pct,
   ra.scoring_version, ra.eligible AS risk_eligible, ra.reasons AS risk_reasons,
-  ra.blockers AS risk_blockers
+  ra.blockers AS risk_blockers, ra.features AS risk_features
   FROM launches l
   LEFT JOIN LATERAL (
     SELECT score, confidence, coverage_pct, scoring_version, eligible, reasons, blockers
