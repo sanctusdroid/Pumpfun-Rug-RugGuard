@@ -244,7 +244,8 @@ test('records observed creator launch history without mislabeling it as a clean 
   await assessAndPersistLaunch(fakePool as never, rpc, {
     mint, bondingCurve: curveAddress, programId, creator: 'Creator11111111111111111111111111111111'
   });
-  const persistedFeatures = JSON.parse(String(queries[1].values?.[6])) as Record<string, unknown>;
+  const persistedInsert = queries.find((query) => query.sql.includes('INSERT INTO risk_assessments'));
+  const persistedFeatures = JSON.parse(String(persistedInsert?.values?.[6])) as Record<string, unknown>;
   assert.equal(persistedFeatures.creatorPriorLaunches, 3);
   assert.equal(persistedFeatures.creatorHistorySource, 'indexed_launches_only');
   assert.equal(persistedFeatures.creatorHistoryClear, null);
