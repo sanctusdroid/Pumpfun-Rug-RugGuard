@@ -27,7 +27,7 @@ Evidence-based risk scanning for newly launched pump.fun tokens.
 4. Check the API: `curl http://localhost:3001/health`.
 5. The initial database migrations are applied automatically when PostgreSQL creates a new data volume. For an existing volume, apply any new SQL migration manually in numeric order, for example `psql "$DATABASE_URL" -f apps/api/migrations/004_risk_assessments.sql`.
 
-The database container applies all numbered migrations (001–004) on first initialization.
+The database container applies all numbered migrations (001–005) on first initialization. For an existing volume, apply migration 005 manually: `psql "$DATABASE_URL" -f apps/api/migrations/005_watchlists_notifications.sql`.
 
 ## Live Pump.fun launch ingestion
 
@@ -48,6 +48,10 @@ The public launch endpoints read indexed records:
 - `GET /v1/tokens/:mint`
 
 No launch data is fabricated when the indexer is disabled or has not indexed any events.
+
+## Stage 4: watchlists and notifications
+
+Sign in or create a free account in the Expo app. Save indexed tokens to a private per-user watchlist; duplicate saves are idempotent and users can only read or remove their own entries. The API stores notification preferences, Expo push tokens, and in-app notification history. On subsequent risk-assessment changes, watched users can receive deduplicated alerts for score/evidence changes, newly detected critical blockers, or loss of 70–99 eligibility. The first assessment does not generate a change alert. Push delivery uses the free Expo Push Service; register a device from the Alerts tab after granting OS notification permission. Configure `EXPO_PUBLIC_EAS_PROJECT_ID` with the project ID from your own Expo/EAS project and use an EAS development or production build for remote push. Expo acceptance is recorded as `submitted`, not as proof the device displayed the alert. If no device token is registered, the event remains queued. This MVP does not yet run a periodic reassessment scheduler: notifications are generated when the indexer or another caller writes a later assessment. Apply migration 005 to existing databases before using these endpoints.
 
 ## Run the Expo app
 
@@ -74,4 +78,4 @@ Launch scanning and user accounts are free. This MVP does not include paid subsc
 
 ## Current implementation status
 
-The foundation stage provides the Expo app, API/authentication service, PostgreSQL and Docker setup. Stage 2 adds live Pump.fun creation-event ingestion and a database-backed launch feed. The selective-discovery scoring foundation adds versioned risk assessments and filters the app feed to eligible 70–99 quality-score candidates. The evidence collectors verify mint/freeze authority, complete holder-concentration coverage, active Pump bonding-curve reserves, indexed creator launch history, and a bounded recent trading-distribution sample. Creator rug outcomes remain unknown because indexed launch counts do not establish whether prior tokens rugged. Watchlists and notifications remain subsequent stages.
+The foundation stage provides the Expo app, API/authentication service, PostgreSQL and Docker setup. Stage 2 adds live Pump.fun creation-event ingestion and a database-backed launch feed. The selective-discovery scoring foundation adds versioned risk assessments and filters the app feed to eligible 70–99 quality-score candidates. The evidence collectors verify mint/freeze authority, complete holder-concentration coverage, active Pump bonding-curve reserves, indexed creator launch history, and a bounded recent trading-distribution sample. Creator rug outcomes remain unknown because indexed launch counts do not establish whether prior tokens rugged. Stage 4 adds authenticated per-user watchlists, notification controls, in-app alert history, and Expo push delivery for subsequent assessment changes.
