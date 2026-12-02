@@ -14,23 +14,23 @@ export const watchlistRoutes: FastifyPluginAsync<{ pool: Pool }> = async (app, {
   app.addHook('preHandler', async (request) => requireAuth(pool, request));
   app.get('/v1/watchlist', async (request) => {
     const result = await pool.query(
-      \`SELECT l.mint, l.name, l.symbol, l.bonding_curve, w.created_at,
+      `SELECT l.mint, l.name, l.symbol, l.bonding_curve, w.created_at,
               ra.score, ra.eligible, ra.confidence, ra.coverage_pct, ra.blockers
        FROM user_watchlist w JOIN launches l ON l.mint = w.mint
        LEFT JOIN LATERAL (
          SELECT score, eligible, confidence, coverage_pct, blockers
          FROM risk_assessments WHERE mint = l.mint ORDER BY assessed_at DESC LIMIT 1
        ) ra ON TRUE
-       WHERE w.user_id = $1 ORDER BY w.created_at DESC\`, [request.authUser!.id]);
+       WHERE w.user_id = $1 ORDER BY w.created_at DESC`, [request.authUser!.id]);
     return { data: result.rows };
   });
   app.post('/v1/watchlist', async (request, reply) => {
     const parsed = z.object({ mint: mintSchema }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid mint address.' });
     const result = await pool.query(
-      \`INSERT INTO user_watchlist (user_id, mint)
+      `INSERT INTO user_watchlist (user_id, mint)
        SELECT $1, mint FROM launches WHERE mint = $2
-       ON CONFLICT (user_id, mint) DO NOTHING RETURNING mint\`,
+       ON CONFLICT (user_id, mint) DO NOTHING RETURNING mint`,
       [request.authUser!.id, parsed.data.mint]);
     if (!result.rowCount) {
       const exists = await pool.query('SELECT 1 FROM launches WHERE mint = $1', [parsed.data.mint]);
@@ -48,9 +48,9 @@ export const watchlistRoutes: FastifyPluginAsync<{ pool: Pool }> = async (app, {
     const parsed = z.object({ limit: z.coerce.number().int().min(1).max(100).default(30) }).safeParse(request.query);
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid limit.' });
     const result = await pool.query(
-      \`SELECT id, mint, event_type AS "eventType", title, body,
+      `SELECT id, mint, event_type AS "eventType", title, body,
               delivery_status AS "deliveryStatus", created_at AS "createdAt", read_at AS "readAt"
-       FROM notification_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2\`,
+       FROM notification_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2`,
       [request.authUser!.id, parsed.data.limit]);
     return { data: result.rows };
   });
@@ -63,10 +63,10 @@ export const watchlistRoutes: FastifyPluginAsync<{ pool: Pool }> = async (app, {
   });
   app.get('/v1/notification-preferences', async (request) => {
     const result = await pool.query(
-      \`INSERT INTO notification_preferences (user_id) VALUES ($1)
+      `INSERT INTO notification_preferences (user_id) VALUES ($1)
        ON CONFLICT (user_id) DO NOTHING
        RETURNING enabled, score_changes AS "scoreChanges", eligibility_lost AS "eligibilityLost",
-         critical_risks AS "criticalRisks"\`, [request.authUser!.id]);
+         critical_risks AS "criticalRisks"`, [request.authUser!.id]);
     if (result.rowCount) return { data: result.rows[0] };
     const existing = await pool.query(
       'SELECT enabled, score_changes AS "scoreChanges", eligibility_lost AS "eligibilityLost", critical_risks AS "criticalRisks" FROM notification_preferences WHERE user_id = $1',
@@ -78,15 +78,15 @@ export const watchlistRoutes: FastifyPluginAsync<{ pool: Pool }> = async (app, {
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid notification preferences.' });
     const value = parsed.data;
     await pool.query(
-      \`INSERT INTO notification_preferences (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING\`,
+      `INSERT INTO notification_preferences (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
       [request.authUser!.id]);
     const result = await pool.query(
-      \`UPDATE notification_preferences SET
+      `UPDATE notification_preferences SET
          enabled = COALESCE($2, enabled), score_changes = COALESCE($3, score_changes),
          eligibility_lost = COALESCE($4, eligibility_lost), critical_risks = COALESCE($5, critical_risks),
          updated_at = NOW() WHERE user_id = $1
        RETURNING enabled, score_changes AS "scoreChanges",
-         eligibility_lost AS "eligibilityLost", critical_risks AS "criticalRisks"\`,
+         eligibility_lost AS "eligibilityLost", critical_risks AS "criticalRisks"`,
       [request.authUser!.id, value.enabled ?? null, value.scoreChanges ?? null,
         value.eligibilityLost ?? null, value.criticalRisks ?? null]);
     return { data: result.rows[0] };
@@ -95,8 +95,8 @@ export const watchlistRoutes: FastifyPluginAsync<{ pool: Pool }> = async (app, {
     const parsed = z.object({ expoPushToken: pushTokenSchema }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid Expo push token.' });
     await pool.query(
-      \`INSERT INTO push_devices (user_id, expo_push_token) VALUES ($1, $2)
-       ON CONFLICT (expo_push_token) DO UPDATE SET user_id = EXCLUDED.user_id, last_seen_at = NOW()\`,
+      `INSERT INTO push_devices (user_id, expo_push_token) VALUES ($1, $2)
+       ON CONFLICT (expo_push_token) DO UPDATE SET user_id = EXCLUDED.user_id, last_seen_at = NOW()`,
       [request.authUser!.id, parsed.data.expoPushToken]);
     await deliverPendingNotifications(pool, request.authUser!.id);
     return reply.code(201).send({ registered: true });
