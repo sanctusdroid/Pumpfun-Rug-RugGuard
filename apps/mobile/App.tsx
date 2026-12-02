@@ -99,7 +99,7 @@ export default function App() {
               <View style={styles.evidencePanel}>
                 <Text style={styles.evidenceHeading}>CREATOR HISTORY</Text>
                 <Text style={styles.evidenceText}>
-                  Earlier launches observed: {item.evidence?.creatorHistory?.priorLaunchesObserved ?? 'Unknown'} · Rug outcome: not verified
+                  Earlier launches observed (indexed only): {item.evidence?.creatorHistory?.priorLaunchesObserved ?? 'Unknown'} · First seen by RugGuard: {item.evidence?.creatorHistory?.firstSeenAt ? new Date(item.evidence.creatorHistory.firstSeenAt).toLocaleDateString() : 'Unknown'} · Rug outcome: not verified
                 </Text>
                 <Text style={styles.evidenceHeading}>TRADING DISTRIBUTION</Text>
                 <Text style={styles.evidenceText}>
