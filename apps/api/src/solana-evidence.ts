@@ -100,6 +100,125 @@ export function decodePumpBondingCurve(
   };
 }
 
+
+const PUMPSWAP_PROGRAM_ID = 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA';
+const PUMPSWAP_POOL_DISCRIMINATOR = Buffer.from([241, 154, 109, 4, 17, 177, 109, 188]);
+
+function base58Encode(bytes: Uint8Array): string {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  let value = 0n;
+  for (const byte of bytes) value = (value << 8n) | BigInt(byte);
+  let encoded = '';
+  while (value > 0n) {
+    const remainder = Number(value % 58n);
+    encoded = alphabet[remainder] + encoded;
+    value /= 58n;
+  }
+  for (const byte of bytes) {
+    if (byte !== 0) break;
+    encoded = '1' + encoded;
+  }
+  return encoded || '1';
+}
+
+function decodeBase64Account(data: RpcAccount['data']): Buffer | null {
+  if (!Array.isArray(data) || data[1] !== 'base64' || typeof data[0] !== 'string'
+    || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data[0])) return null;
+  return Buffer.from(data[0], 'base64');
+}
+
+export interface PumpSwapPoolState {
+  baseMint: string;
+  quoteMint: string;
+  baseVault: string;
+  quoteVault: string;
+}
+
+export function decodePumpSwapPool(account: RpcAccount | null): PumpSwapPoolState | null {
+  if (!account || account.owner !== PUMPSWAP_PROGRAM_ID || account.executable) return null;
+  const data = decodeBase64Account(account.data);
+  // Stable Pool prefix is 243 bytes; accept appended fields from future IDL versions.
+  if (!data || data.length < 243 || !data.subarray(0, 8).equals(PUMPSWAP_POOL_DISCRIMINATOR)) return null;
+  const baseMint = base58Encode(data.subarray(43, 75));
+  const quoteMint = base58Encode(data.subarray(75, 107));
+  const baseVault = base58Encode(data.subarray(139, 171));
+  const quoteVault = base58Encode(data.subarray(171, 203));
+  if (baseMint === quoteMint || baseVault === quoteVault) return null;
+  return { baseMint, quoteMint, baseVault, quoteVault };
+}
+
+export interface PumpSwapLiquidityEvidence {
+  verified: boolean | null;
+  poolAddress: string | null;
+  quoteMint: string | null;
+  baseReserve: string | null;
+  quoteReserve: string | null;
+}
+
+export async function collectPumpSwapLiquidityEvidence(
+  rpc: EvidenceRpc,
+  mint: string
+): Promise<PumpSwapLiquidityEvidence> {
+  const unknown: PumpSwapLiquidityEvidence = {
+    verified: null, poolAddress: null, quoteMint: null, baseReserve: null, quoteReserve: null
+  };
+  const pools = await rpc.call<Array<{ pubkey?: string; account?: RpcAccount }>>('getProgramAccounts', [
+    PUMPSWAP_PROGRAM_ID,
+    {
+      commitment: 'confirmed',
+      encoding: 'base64',
+      filters: [
+        { memcmp: { offset: 0, bytes: base58Encode(PUMPSWAP_POOL_DISCRIMINATOR) } },
+        { memcmp: { offset: 43, bytes: mint } }
+      ]
+    }
+  ]);
+  if (!Array.isArray(pools) || pools.length === 0) return unknown;
+
+  const candidates = pools.slice(0, 20).flatMap((entry) => {
+    if (typeof entry.pubkey !== 'string') return [];
+    const state = decodePumpSwapPool(entry.account ?? null);
+    return state && state.baseMint === mint ? [{ address: entry.pubkey, state }] : [];
+  });
+  if (candidates.length === 0) return unknown;
+
+  const vaultAddresses = [...new Set(candidates.flatMap(({ state }) => [state.baseVault, state.quoteVault]))];
+  const vaultAccounts = await rpc.call<Array<RpcAccount | null>>('getMultipleAccounts', [
+    vaultAddresses, { encoding: 'jsonParsed', commitment: 'confirmed' }
+  ]);
+  if (!vaultAccounts || vaultAccounts.length !== vaultAddresses.length) return unknown;
+  const byAddress = new Map(vaultAddresses.map((address, index) => [address, vaultAccounts[index]]));
+  let sawValidPool = false;
+  let zeroReserveEvidence: PumpSwapLiquidityEvidence | null = null;
+
+  for (const candidate of candidates) {
+    const baseAccount = byAddress.get(candidate.state.baseVault) ?? null;
+    const quoteAccount = byAddress.get(candidate.state.quoteVault) ?? null;
+    const baseInfo = parsedInfo(baseAccount, 'account');
+    const quoteInfo = parsedInfo(quoteAccount, 'account');
+    if (!baseInfo || !quoteInfo || baseInfo.mint !== mint || quoteInfo.mint !== candidate.state.quoteMint
+      || typeof baseInfo.owner !== 'string' || typeof quoteInfo.owner !== 'string'
+      || baseInfo.owner !== quoteInfo.owner
+      || baseInfo.state !== 'initialized' || quoteInfo.state !== 'initialized') continue;
+    const baseAmount = rawAmount((baseInfo.tokenAmount as { amount?: unknown } | undefined)?.amount);
+    const quoteAmount = rawAmount((quoteInfo.tokenAmount as { amount?: unknown } | undefined)?.amount);
+    if (baseAmount === null || quoteAmount === null) continue;
+    sawValidPool = true;
+    const evidence: PumpSwapLiquidityEvidence = {
+      verified: baseAmount > 0n && quoteAmount > 0n,
+      poolAddress: candidate.address,
+      quoteMint: candidate.state.quoteMint,
+      baseReserve: baseAmount.toString(),
+      quoteReserve: quoteAmount.toString()
+    };
+    if (evidence.verified) return evidence;
+    zeroReserveEvidence = evidence;
+  }
+
+  if (pools.length > 20) return unknown;
+  return zeroReserveEvidence ?? (sawValidPool ? { ...unknown, verified: false } : unknown);
+}
+
 function rawAmount(value: unknown): bigint | null {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
   try { return BigInt(value); } catch { return null; }
@@ -236,13 +355,22 @@ export async function collectSolanaRiskFeatures(
 
   const supply = rawAmount(supplyResult?.amount);
   const curveState = decodePumpBondingCurve(curveAccount, args.programId);
+  let curveLiquidity: boolean | null = null;
   if (curveState && supply !== null && curveState.tokenTotalSupply === supply) {
-    // This verifies positive, live SOL/token reserves on the Pump curve. It does
-    // not claim that a migrated PumpSwap pool or secondary-market liquidity exists.
-    unknown.liquidityEvidenceVerified = !curveState.complete
+    curveLiquidity = !curveState.complete
       && curveState.realSolReserves > 0n
       && curveState.realTokenReserves > 0n;
   }
+  const pumpSwap = await collectPumpSwapLiquidityEvidence(rpc, args.mint);
+  unknown.pumpSwapPoolAddress = pumpSwap.poolAddress;
+  unknown.pumpSwapQuoteMint = pumpSwap.quoteMint;
+  unknown.pumpSwapBaseReserve = pumpSwap.baseReserve;
+  unknown.pumpSwapQuoteReserve = pumpSwap.quoteReserve;
+  // Either active Pump curve reserves or a validated migrated PumpSwap pool can
+  // support the liquidity signal. A missing/malformed pool is never a pass.
+  unknown.liquidityEvidenceVerified = curveLiquidity === true || pumpSwap.verified === true
+    ? true
+    : curveLiquidity === false || pumpSwap.verified === false ? false : null;
 
   // getTokenLargestAccounts returns token accounts, not wallets. Aggregate by the
   // parsed token-account owner and only claim full concentration coverage when
