@@ -12,7 +12,22 @@ type RpcAccount = {
   lamports?: number;
   data?: { program?: string; parsed?: { type?: string; info?: Record<string, unknown> } } | [string, string];
 };
-type RpcResponse<T> = { result?: { value: T }; error?: { message?: string } };
+type RpcResponse<T> = { result?: { value?: T } | T; error?: { message?: string } };
+type TokenBalance = {
+  accountIndex: number;
+  mint: string;
+  owner?: string;
+  uiTokenAmount?: { amount?: string };
+};
+type TradingTransaction = {
+  meta?: {
+    err?: unknown;
+    logMessages?: string[] | null;
+    preTokenBalances?: TokenBalance[] | null;
+    postTokenBalances?: TokenBalance[] | null;
+  } | null;
+};
+type SignatureInfo = { signature?: string; err?: unknown };
 
 export interface EvidenceRpc {
   call<T>(method: string, params: unknown[]): Promise<T | null>;
@@ -84,6 +99,97 @@ export function decodePumpBondingCurve(
 function rawAmount(value: unknown): bigint | null {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
   try { return BigInt(value); } catch { return null; }
+}
+
+
+export interface TradingDistributionEvidence {
+  healthy: boolean | null;
+  sampleSize: number | null;
+  uniqueTraders: number | null;
+  topWalletSharePct: number | null;
+}
+
+function tokenAmount(balance: TokenBalance | undefined): bigint | null {
+  const amount = balance?.uiTokenAmount?.amount;
+  return typeof amount === 'string' && /^\\d+$/.test(amount) ? BigInt(amount) : null;
+}
+
+export async function collectTradingDistributionEvidence(
+  rpc: EvidenceRpc,
+  args: { mint: string; bondingCurve: string; programId: string }
+): Promise<TradingDistributionEvidence> {
+  const unknown: TradingDistributionEvidence = {
+    healthy: null, sampleSize: null, uniqueTraders: null, topWalletSharePct: null
+  };
+  const signatures = await rpc.call<SignatureInfo[]>('getSignaturesForAddress', [
+    args.bondingCurve, { limit: 50, commitment: 'confirmed' }
+  ]);
+  if (!Array.isArray(signatures) || signatures.length === 0) return unknown;
+
+  const candidateSignatures = signatures
+    .filter((item) => item && item.err === null && typeof item.signature === 'string')
+    .slice(0, 50);
+  const transactions = await Promise.all(candidateSignatures.map((item) =>
+    rpc.call<TradingTransaction>('getTransaction', [
+      item.signature, {
+        encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 0
+      }
+    ])
+  ));
+
+  const walletActivity = new Map<string, bigint>();
+  let sampleSize = 0;
+  for (const transaction of transactions) {
+    const meta = transaction?.meta;
+    if (!meta || meta.err !== null || !meta.logMessages?.some((line) => line.includes(`Program ${args.programId} invoke`))) continue;
+    const before = new Map<number, TokenBalance>();
+    const after = new Map<number, TokenBalance>();
+    for (const balance of meta.preTokenBalances ?? []) {
+      if (balance.mint === args.mint) before.set(balance.accountIndex, balance);
+    }
+    for (const balance of meta.postTokenBalances ?? []) {
+      if (balance.mint === args.mint) after.set(balance.accountIndex, balance);
+    }
+    const indices = new Set([...before.keys(), ...after.keys()]);
+    const deltas = new Map<string, bigint>();
+    let valid = true;
+    for (const index of indices) {
+      const prior = before.get(index);
+      const next = after.get(index);
+      const owner = next?.owner ?? prior?.owner;
+      const priorAmount = prior ? tokenAmount(prior) : 0n;
+      const nextAmount = next ? tokenAmount(next) : 0n;
+      if (!owner || priorAmount === null || nextAmount === null
+        || (prior?.owner && next?.owner && prior.owner !== next.owner)) {
+        valid = false;
+        break;
+      }
+      if (owner === args.bondingCurve) continue;
+      deltas.set(owner, (deltas.get(owner) ?? 0n) + nextAmount - priorAmount);
+    }
+    if (!valid) continue;
+    const activeWallets = [...deltas.entries()].filter(([, delta]) => delta !== 0n);
+    if (activeWallets.length < 2) continue;
+    sampleSize += 1;
+    for (const [owner, delta] of activeWallets) {
+      const magnitude = delta < 0n ? -delta : delta;
+      walletActivity.set(owner, (walletActivity.get(owner) ?? 0n) + magnitude);
+    }
+  }
+
+  if (sampleSize < 20 || walletActivity.size < 5) {
+    return { ...unknown, sampleSize, uniqueTraders: walletActivity.size };
+  }
+  const totalActivity = [...walletActivity.values()].reduce((sum, value) => sum + value, 0n);
+  if (totalActivity <= 0n) return { ...unknown, sampleSize, uniqueTraders: walletActivity.size };
+  const largestWallet = [...walletActivity.values()].reduce((max, value) => value > max ? value : max, 0n);
+  const topWalletSharePct = Number((largestWallet * 10_000n + totalActivity - 1n) / totalActivity) / 100;
+  return {
+    healthy: topWalletSharePct <= 35,
+    sampleSize,
+    uniqueTraders: walletActivity.size,
+    topWalletSharePct
+  };
 }
 
 export async function collectSolanaRiskFeatures(
