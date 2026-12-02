@@ -215,6 +215,7 @@ export async function collectPumpSwapLiquidityEvidence(
     zeroReserveEvidence = evidence;
   }
 
+  if (pools.length > 20) return unknown;
   return zeroReserveEvidence ?? (sawValidPool ? { ...unknown, verified: false } : unknown);
 }
 
