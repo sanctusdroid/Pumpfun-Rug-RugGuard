@@ -250,3 +250,34 @@ test('records observed creator launch history without mislabeling it as a clean 
   assert.equal(persistedFeatures.creatorHistoryClear, null);
   assert.equal(persistedFeatures.tradingDistributionHealthy, null);
 });
+
+
+test('flags a concentrated trading sample after minimum evidence coverage is met', async () => {
+  const signatures = Array.from({ length: 20 }, (_, index) => ({ signature: `whale-trade-${index}`, err: null }));
+  const rpc = new MockRpc((method, params) => {
+    if (method === 'getSignaturesForAddress') return signatures;
+    if (method === 'getTransaction') {
+      const index = Number(String(params[0]).split('-')[2]);
+      const seller = `SellerWallet${index}`;
+      return {
+        meta: {
+          err: null,
+          logMessages: [`Program ${programId} invoke [1]`],
+          preTokenBalances: [
+            { accountIndex: 1, mint, owner: seller, uiTokenAmount: { amount: '1000' } },
+            { accountIndex: 2, mint, owner: 'WhaleWallet', uiTokenAmount: { amount: '0' } }
+          ],
+          postTokenBalances: [
+            { accountIndex: 1, mint, owner: seller, uiTokenAmount: { amount: '900' } },
+            { accountIndex: 2, mint, owner: 'WhaleWallet', uiTokenAmount: { amount: '100' } }
+          ]
+        }
+      };
+    }
+    return null;
+  });
+  const result = await collectTradingDistributionEvidence(rpc, { mint, bondingCurve: curveAddress, programId });
+  assert.equal(result.healthy, false);
+  assert.equal(result.sampleSize, 20);
+  assert.equal(result.topWalletSharePct, 50);
+});
