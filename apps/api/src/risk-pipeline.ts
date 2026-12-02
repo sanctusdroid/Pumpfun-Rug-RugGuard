@@ -9,13 +9,13 @@ export async function persistRiskAssessment(pool: Pool, mint: string, features: 
     'SELECT score, eligible, blockers, features FROM risk_assessments WHERE mint = $1 AND scoring_version = $2',
     [mint, assessment.scoringVersion]);
   await pool.query(
-    \`INSERT INTO risk_assessments
+    `INSERT INTO risk_assessments
       (mint, scoring_version, score, eligible, confidence, coverage_pct, features, reasons, blockers)
      VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb)
      ON CONFLICT (mint, scoring_version) DO UPDATE SET
        score = EXCLUDED.score, eligible = EXCLUDED.eligible, confidence = EXCLUDED.confidence,
        coverage_pct = EXCLUDED.coverage_pct, features = EXCLUDED.features,
-       reasons = EXCLUDED.reasons, blockers = EXCLUDED.blockers, assessed_at = NOW()\`,
+       reasons = EXCLUDED.reasons, blockers = EXCLUDED.blockers, assessed_at = NOW()`,
     [mint, assessment.scoringVersion, assessment.score, assessment.eligible, assessment.confidence,
       assessment.coveragePct, JSON.stringify(assessment.features), JSON.stringify(assessment.reasons), JSON.stringify(assessment.blockers)]);
   const previous = previousResult.rows[0];
@@ -40,19 +40,19 @@ export async function persistRiskAssessment(pool: Pool, mint: string, features: 
     next: { score: assessment.score, eligible: assessment.eligible, blockers: assessment.blockers, features: assessment.features }
   })).digest('hex');
   const watchers = await pool.query<{ user_id: string; enabled: boolean; score_changes: boolean; eligibility_lost: boolean; critical_risks: boolean }>(
-    \`SELECT w.user_id, COALESCE(p.enabled, TRUE) AS enabled,
+    `SELECT w.user_id, COALESCE(p.enabled, TRUE) AS enabled,
        COALESCE(p.score_changes, TRUE) AS score_changes,
        COALESCE(p.eligibility_lost, TRUE) AS eligibility_lost,
        COALESCE(p.critical_risks, TRUE) AS critical_risks
      FROM user_watchlist w LEFT JOIN notification_preferences p ON p.user_id = w.user_id
-     WHERE w.mint = $1\`, [mint]);
+     WHERE w.mint = $1`, [mint]);
   for (const watcher of watchers.rows) {
     const enabled = watcher.enabled && (eventType === 'eligibility_lost' ? watcher.eligibility_lost
       : eventType === 'critical_risk' ? watcher.critical_risks : watcher.score_changes);
     if (!enabled) continue;
     const inserted = await pool.query(
-      \`INSERT INTO notification_events (user_id, mint, event_key, event_type, title, body)
-       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id, mint, event_key) DO NOTHING RETURNING id\`,
+      `INSERT INTO notification_events (user_id, mint, event_key, event_type, title, body)
+       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id, mint, event_key) DO NOTHING RETURNING id`,
       [watcher.user_id, mint, eventKey, eventType, title, body]);
     if (inserted.rowCount) await deliverPendingNotifications(pool, watcher.user_id);
   }
