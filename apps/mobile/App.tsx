@@ -103,16 +103,17 @@ export default function App() {
                 </Text>
                 <Text style={styles.evidenceHeading}>TRADING DISTRIBUTION</Text>
                 <Text style={styles.evidenceText}>
-                  {item.evidence?.tradingDistribution?.healthy === null || item.evidence?.tradingDistribution?.healthy === undefined
-                    ? 'Unknown / insufficient evidence'
-                    : item.evidence.tradingDistribution.healthy ? 'No major wallet concentration detected' : 'High wallet concentration detected'}
+                  {item.evidence?.tradingDistribution?.healthy === true
+                    ? 'No major wallet concentration detected'
+                    : item.evidence?.tradingDistribution?.healthy === false
+                      ? 'High wallet concentration detected' : 'Unknown / insufficient evidence'}
                   {' · '}
                   {item.evidence?.tradingDistribution?.sampleSize ?? 0} valid transactions · {item.evidence?.tradingDistribution?.uniqueTraders ?? 0} wallets
                 </Text>
                 {item.evidence?.tradingDistribution?.topWalletSharePct !== null
                   && item.evidence?.tradingDistribution?.topWalletSharePct !== undefined ? (
                   <Text style={styles.evidenceText}>
-                    Largest wallet activity share: {item.evidence.tradingDistribution.topWalletSharePct}%
+                    Largest wallet activity share: {item.evidence?.tradingDistribution?.topWalletSharePct}%
                   </Text>
                 ) : null}
               </View>
