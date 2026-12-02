@@ -15,6 +15,10 @@ export interface RiskFeatures {
   tradingSampleSize?: number | null;
   tradingUniqueTraders?: number | null;
   tradingTopWalletSharePct?: number | null;
+  pumpSwapPoolAddress?: string | null;
+  pumpSwapQuoteMint?: string | null;
+  pumpSwapBaseReserve?: string | null;
+  pumpSwapQuoteReserve?: string | null;
 }
 
 export interface RiskAssessment {
