@@ -290,7 +290,7 @@ export async function assessAndPersistLaunch(
       first_seen_at: Date | string | null;
     }>(
       `SELECT COUNT(*) FILTER (WHERE mint <> $2)::int AS prior_launches,
-              MIN(block_time) AS first_seen_at
+              MIN(COALESCE(block_time, TO_TIMESTAMP(event_timestamp))) AS first_seen_at
        FROM launches WHERE creator = $1`,
       [args.creator, args.mint]
     );
