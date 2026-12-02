@@ -7,6 +7,14 @@ export interface RiskFeatures {
   creatorHistoryClear: boolean | null;
   liquidityEvidenceVerified: boolean | null;
   tradingDistributionHealthy: boolean | null;
+  /** Earlier launches by this creator observed by this indexer, not a rug-history verdict. */
+  creatorPriorLaunches?: number | null;
+  creatorFirstSeenAt?: string | null;
+  creatorHistorySource?: 'indexed_launches_only' | null;
+  /** Metrics from the bounded recent Pump-curve transaction sample. */
+  tradingSampleSize?: number | null;
+  tradingUniqueTraders?: number | null;
+  tradingTopWalletSharePct?: number | null;
 }
 
 export interface RiskAssessment {
