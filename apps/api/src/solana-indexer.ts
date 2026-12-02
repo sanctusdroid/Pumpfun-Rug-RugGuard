@@ -131,7 +131,8 @@ export class PumpLaunchIndexer {
           await assessAndPersistLaunch(this.pool, this.evidenceRpc, {
             mint: event.mint,
             bondingCurve: event.bondingCurve,
-            programId: this.programId
+            programId: this.programId,
+            creator: event.creator
           });
         } catch (error) {
           console.error(`Failed to persist risk evidence for ${event.mint}:`, error);
