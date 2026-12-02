@@ -63,7 +63,7 @@ Sign in or create a free account in the Expo app. Save indexed tokens to a priva
    - Physical phone: use your development computer's LAN IP address.
 4. Start Expo: `npm run dev:mobile`.
 
-For local API development without Docker, set `DATABASE_URL` and `JWT_ACCESS_SECRET` in `apps/api/.env`, apply migrations 001 through 004, and run `npm run dev:api`.
+For local API development without Docker, set `DATABASE_URL` and `JWT_ACCESS_SECRET` in `apps/api/.env`, apply migrations 001 through 005, and run `npm run dev:api`.
 
 ## Quality checks
 
