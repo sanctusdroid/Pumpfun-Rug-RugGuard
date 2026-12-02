@@ -13,6 +13,10 @@
     },
     "android": {
       "package": "com.rugguard.app"
-    }
+    },
+    "plugins": [
+      "expo-notifications",
+      "expo-secure-store"
+    ]
   }
 }
