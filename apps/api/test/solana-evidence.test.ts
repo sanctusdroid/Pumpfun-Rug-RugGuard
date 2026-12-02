@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { collectSolanaRiskFeatures, SOLANA_TOKEN_PROGRAMS, type EvidenceRpc } from '../src/solana-evidence.js';
+import { assessAndPersistLaunch, collectSolanaRiskFeatures, collectTradingDistributionEvidence, SOLANA_TOKEN_PROGRAMS, type EvidenceRpc } from '../src/solana-evidence.js';
 
 const mint = 'Mint111111111111111111111111111111111111';
 const curveAddress = 'Curve1111111111111111111111111111111111';
@@ -184,4 +184,69 @@ test('keeps liquidity unknown for wrong-owner, malformed, or supply-mismatched c
     const result = await collectSolanaRiskFeatures(rpc, { mint, bondingCurve: curveAddress, programId });
     assert.equal(result.liquidityEvidenceVerified, null);
   }
+});
+
+
+test('measures recent Pump trading distribution only after a sufficiently large parsed sample', async () => {
+  const signatures = Array.from({ length: 20 }, (_, index) => ({ signature: `trade-${index}`, err: null }));
+  const rpc = new MockRpc((method, params) => {
+    if (method === 'getSignaturesForAddress') return signatures;
+    if (method === 'getTransaction') {
+      const index = Number(String(params[0]).split('-')[1]);
+      const buyer = `BuyerWallet${index % 5}`;
+      const seller = `SellerWallet${index % 5}`;
+      return {
+        meta: {
+          err: null,
+          logMessages: [`Program ${programId} invoke [1]`],
+          preTokenBalances: [
+            { accountIndex: 1, mint, owner: seller, uiTokenAmount: { amount: '1000' } },
+            { accountIndex: 2, mint, owner: buyer, uiTokenAmount: { amount: '0' } }
+          ],
+          postTokenBalances: [
+            { accountIndex: 1, mint, owner: seller, uiTokenAmount: { amount: '900' } },
+            { accountIndex: 2, mint, owner: buyer, uiTokenAmount: { amount: '100' } }
+          ]
+        }
+      };
+    }
+    return null;
+  });
+  const result = await collectTradingDistributionEvidence(rpc, { mint, bondingCurve: curveAddress, programId });
+  assert.equal(result.healthy, true);
+  assert.equal(result.sampleSize, 20);
+  assert.equal(result.uniqueTraders, 10);
+  assert.equal(result.topWalletSharePct, 10);
+});
+
+test('keeps trading distribution unknown when fewer than 20 valid Pump transactions are available', async () => {
+  const rpc = new MockRpc((method) => method === 'getSignaturesForAddress'
+    ? Array.from({ length: 8 }, (_, index) => ({ signature: `trade-${index}`, err: null }))
+    : null);
+  const result = await collectTradingDistributionEvidence(rpc, { mint, bondingCurve: curveAddress, programId });
+  assert.equal(result.healthy, null);
+  assert.equal(result.sampleSize, 0);
+  assert.equal(result.uniqueTraders, 0);
+});
+
+test('records observed creator launch history without mislabeling it as a clean rug history', async () => {
+  const queries: Array<{ sql: string; values?: unknown[] }> = [];
+  const fakePool = {
+    async query(sql: string, values?: unknown[]) {
+      queries.push({ sql, values });
+      if (queries.length === 1) {
+        return { rows: [{ prior_launches: 3, first_seen_at: '2026-11-01T00:00:00.000Z' }] };
+      }
+      return { rows: [] };
+    }
+  };
+  const rpc = new MockRpc(() => null);
+  await assessAndPersistLaunch(fakePool as never, rpc, {
+    mint, bondingCurve: curveAddress, programId, creator: 'Creator11111111111111111111111111111111'
+  });
+  const persistedFeatures = JSON.parse(String(queries[1].values?.[6])) as Record<string, unknown>;
+  assert.equal(persistedFeatures.creatorPriorLaunches, 3);
+  assert.equal(persistedFeatures.creatorHistorySource, 'indexed_launches_only');
+  assert.equal(persistedFeatures.creatorHistoryClear, null);
+  assert.equal(persistedFeatures.tradingDistributionHealthy, null);
 });
