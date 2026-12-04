@@ -12,7 +12,42 @@ type RpcAccount = {
   lamports?: number;
   data?: { program?: string; parsed?: { type?: string; info?: Record<string, unknown> } } | [string, string];
 };
-type RpcResponse<T> = { result?: { value?: T } | T; error?: { message?: string } };
+type RpcResponse<T> = { result?: { value?: T } | T; error?: { code?: number; message?: string } };
+type RpcGate = { tail: Promise<void>; nextStartAt: number };
+const rpcGates = new Map<string, RpcGate>();
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function scheduledRpcFetch(
+  endpoint: string,
+  fetcher: typeof fetch,
+  init: RequestInit,
+  minIntervalMs: number
+): Promise<Response> {
+  let gate = rpcGates.get(endpoint);
+  if (!gate) {
+    gate = { tail: Promise.resolve(), nextStartAt: 0 };
+    rpcGates.set(endpoint, gate);
+  }
+  const currentGate = gate;
+  const task = currentGate.tail.then(async () => {
+    const delay = Math.max(0, currentGate.nextStartAt - Date.now());
+    if (delay > 0) await wait(delay);
+    currentGate.nextStartAt = Date.now() + minIntervalMs;
+    return fetcher(endpoint, init);
+  });
+  currentGate.tail = task.then(() => undefined, () => undefined);
+  return task;
+}
+
+function retryAfterMs(response: Response, attempt: number): number {
+  const header = response.headers.get('retry-after');
+  const seconds = header === null ? NaN : Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 5_000);
+  return Math.min(250 * 2 ** attempt, 5_000);
+}
 type TokenBalance = {
   accountIndex: number;
   mint: string;
@@ -34,27 +69,63 @@ export interface EvidenceRpc {
 }
 
 export class SolanaEvidenceRpc implements EvidenceRpc {
-  constructor(private readonly endpoint: string, private readonly fetcher: typeof fetch = fetch) {}
+  private readonly minIntervalMs: number;
+  private readonly maxRetries: number;
+
+  constructor(
+    private readonly endpoint: string,
+    private readonly fetcher: typeof fetch = fetch,
+    options: { minIntervalMs?: number; maxRetries?: number } = {}
+  ) {
+    const configuredInterval = Number(process.env.SOLANA_RPC_MIN_INTERVAL_MS ?? 200);
+    const configuredRetries = Number(process.env.SOLANA_RPC_MAX_RETRIES ?? 2);
+    this.minIntervalMs = options.minIntervalMs
+      ?? (Number.isFinite(configuredInterval) && configuredInterval >= 0 ? Math.min(configuredInterval, 5_000) : 200);
+    this.maxRetries = options.maxRetries
+      ?? (Number.isInteger(configuredRetries) && configuredRetries >= 0 ? Math.min(configuredRetries, 5) : 2);
+  }
 
   async call<T>(method: string, params: unknown[]): Promise<T | null> {
-    try {
-      const response = await this.fetcher(this.endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: method, method, params }),
-        signal: AbortSignal.timeout(8_000)
-      });
-      if (!response.ok) return null;
-      const payload = await response.json() as RpcResponse<T>;
-      if (payload.error || payload.result === undefined || payload.result === null) return null;
-      const result = payload.result;
-      if (typeof result === 'object' && result !== null && 'value' in result) {
-        return (result as { value?: T }).value ?? null;
+    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      try {
+        const response = await scheduledRpcFetch(this.endpoint, this.fetcher, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: method, method, params }),
+          signal: AbortSignal.timeout(8_000)
+        }, this.minIntervalMs);
+
+        if (!response.ok) {
+          const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+          if (retryable && attempt < this.maxRetries) {
+            await wait(retryAfterMs(response, attempt));
+            continue;
+          }
+          return null;
+        }
+
+        const payload = await response.json() as RpcResponse<T>;
+        if (payload.error) {
+          const retryable = payload.error.code === -32005
+            || /rate.?limit|too many requests/i.test(payload.error.message ?? '');
+          if (retryable && attempt < this.maxRetries) {
+            await wait(Math.min(250 * 2 ** attempt, 5_000));
+            continue;
+          }
+          return null;
+        }
+        if (payload.result === undefined || payload.result === null) return null;
+        const result = payload.result;
+        if (typeof result === 'object' && result !== null && 'value' in result) {
+          return (result as { value?: T }).value ?? null;
+        }
+        return result as T;
+      } catch {
+        if (attempt >= this.maxRetries) return null;
+        await wait(Math.min(250 * 2 ** attempt, 5_000));
       }
-      return result as T;
-    } catch {
-      return null;
     }
+    return null;
   }
 }
 
@@ -98,6 +169,125 @@ export function decodePumpBondingCurve(
     tokenTotalSupply: data.readBigUInt64LE(40),
     complete: completeByte === 1
   };
+}
+
+
+const PUMPSWAP_PROGRAM_ID = 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA';
+const PUMPSWAP_POOL_DISCRIMINATOR = Buffer.from([241, 154, 109, 4, 17, 177, 109, 188]);
+
+function base58Encode(bytes: Uint8Array): string {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  let value = 0n;
+  for (const byte of bytes) value = (value << 8n) | BigInt(byte);
+  let encoded = '';
+  while (value > 0n) {
+    const remainder = Number(value % 58n);
+    encoded = alphabet[remainder] + encoded;
+    value /= 58n;
+  }
+  for (const byte of bytes) {
+    if (byte !== 0) break;
+    encoded = '1' + encoded;
+  }
+  return encoded || '1';
+}
+
+function decodeBase64Account(data: RpcAccount['data']): Buffer | null {
+  if (!Array.isArray(data) || data[1] !== 'base64' || typeof data[0] !== 'string'
+    || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data[0])) return null;
+  return Buffer.from(data[0], 'base64');
+}
+
+export interface PumpSwapPoolState {
+  baseMint: string;
+  quoteMint: string;
+  baseVault: string;
+  quoteVault: string;
+}
+
+export function decodePumpSwapPool(account: RpcAccount | null): PumpSwapPoolState | null {
+  if (!account || account.owner !== PUMPSWAP_PROGRAM_ID || account.executable) return null;
+  const data = decodeBase64Account(account.data);
+  // Stable Pool prefix is 243 bytes; accept appended fields from future IDL versions.
+  if (!data || data.length < 243 || !data.subarray(0, 8).equals(PUMPSWAP_POOL_DISCRIMINATOR)) return null;
+  const baseMint = base58Encode(data.subarray(43, 75));
+  const quoteMint = base58Encode(data.subarray(75, 107));
+  const baseVault = base58Encode(data.subarray(139, 171));
+  const quoteVault = base58Encode(data.subarray(171, 203));
+  if (baseMint === quoteMint || baseVault === quoteVault) return null;
+  return { baseMint, quoteMint, baseVault, quoteVault };
+}
+
+export interface PumpSwapLiquidityEvidence {
+  verified: boolean | null;
+  poolAddress: string | null;
+  quoteMint: string | null;
+  baseReserve: string | null;
+  quoteReserve: string | null;
+}
+
+export async function collectPumpSwapLiquidityEvidence(
+  rpc: EvidenceRpc,
+  mint: string
+): Promise<PumpSwapLiquidityEvidence> {
+  const unknown: PumpSwapLiquidityEvidence = {
+    verified: null, poolAddress: null, quoteMint: null, baseReserve: null, quoteReserve: null
+  };
+  const pools = await rpc.call<Array<{ pubkey?: string; account?: RpcAccount }>>('getProgramAccounts', [
+    PUMPSWAP_PROGRAM_ID,
+    {
+      commitment: 'confirmed',
+      encoding: 'base64',
+      filters: [
+        { memcmp: { offset: 0, bytes: base58Encode(PUMPSWAP_POOL_DISCRIMINATOR) } },
+        { memcmp: { offset: 43, bytes: mint } }
+      ]
+    }
+  ]);
+  if (!Array.isArray(pools) || pools.length === 0) return unknown;
+
+  const candidates = pools.slice(0, 20).flatMap((entry) => {
+    if (typeof entry.pubkey !== 'string') return [];
+    const state = decodePumpSwapPool(entry.account ?? null);
+    return state && state.baseMint === mint ? [{ address: entry.pubkey, state }] : [];
+  });
+  if (candidates.length === 0) return unknown;
+
+  const vaultAddresses = [...new Set(candidates.flatMap(({ state }) => [state.baseVault, state.quoteVault]))];
+  const vaultAccounts = await rpc.call<Array<RpcAccount | null>>('getMultipleAccounts', [
+    vaultAddresses, { encoding: 'jsonParsed', commitment: 'confirmed' }
+  ]);
+  if (!vaultAccounts || vaultAccounts.length !== vaultAddresses.length) return unknown;
+  const byAddress = new Map(vaultAddresses.map((address, index) => [address, vaultAccounts[index]]));
+  let sawValidPool = false;
+  let zeroReserveEvidence: PumpSwapLiquidityEvidence | null = null;
+
+  for (const candidate of candidates) {
+    const baseAccount = byAddress.get(candidate.state.baseVault) ?? null;
+    const quoteAccount = byAddress.get(candidate.state.quoteVault) ?? null;
+    const baseInfo = parsedInfo(baseAccount, 'account');
+    const quoteInfo = parsedInfo(quoteAccount, 'account');
+    if (!baseInfo || !quoteInfo || baseInfo.mint !== mint || quoteInfo.mint !== candidate.state.quoteMint
+      || typeof baseInfo.owner !== 'string' || typeof quoteInfo.owner !== 'string'
+      || baseInfo.owner !== quoteInfo.owner
+      || baseInfo.state !== 'initialized' || quoteInfo.state !== 'initialized') continue;
+    const baseAmount = rawAmount((baseInfo.tokenAmount as { amount?: unknown } | undefined)?.amount);
+    const quoteAmount = rawAmount((quoteInfo.tokenAmount as { amount?: unknown } | undefined)?.amount);
+    if (baseAmount === null || quoteAmount === null) continue;
+    sawValidPool = true;
+    const evidence: PumpSwapLiquidityEvidence = {
+      verified: baseAmount > 0n && quoteAmount > 0n,
+      poolAddress: candidate.address,
+      quoteMint: candidate.state.quoteMint,
+      baseReserve: baseAmount.toString(),
+      quoteReserve: quoteAmount.toString()
+    };
+    if (evidence.verified) return evidence;
+    zeroReserveEvidence = evidence;
+  }
+
+  if (pools.length > 20) return unknown;
+  return zeroReserveEvidence ?? (sawValidPool ? { ...unknown, verified: false } : unknown);
 }
 
 function rawAmount(value: unknown): bigint | null {
@@ -236,13 +426,22 @@ export async function collectSolanaRiskFeatures(
 
   const supply = rawAmount(supplyResult?.amount);
   const curveState = decodePumpBondingCurve(curveAccount, args.programId);
+  let curveLiquidity: boolean | null = null;
   if (curveState && supply !== null && curveState.tokenTotalSupply === supply) {
-    // This verifies positive, live SOL/token reserves on the Pump curve. It does
-    // not claim that a migrated PumpSwap pool or secondary-market liquidity exists.
-    unknown.liquidityEvidenceVerified = !curveState.complete
+    curveLiquidity = !curveState.complete
       && curveState.realSolReserves > 0n
       && curveState.realTokenReserves > 0n;
   }
+  const pumpSwap = await collectPumpSwapLiquidityEvidence(rpc, args.mint);
+  unknown.pumpSwapPoolAddress = pumpSwap.poolAddress;
+  unknown.pumpSwapQuoteMint = pumpSwap.quoteMint;
+  unknown.pumpSwapBaseReserve = pumpSwap.baseReserve;
+  unknown.pumpSwapQuoteReserve = pumpSwap.quoteReserve;
+  // Either active Pump curve reserves or a validated migrated PumpSwap pool can
+  // support the liquidity signal. A missing/malformed pool is never a pass.
+  unknown.liquidityEvidenceVerified = curveLiquidity === true || pumpSwap.verified === true
+    ? true
+    : curveLiquidity === false || pumpSwap.verified === false ? false : null;
 
   // getTokenLargestAccounts returns token accounts, not wallets. Aggregate by the
   // parsed token-account owner and only claim full concentration coverage when

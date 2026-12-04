@@ -1,0 +1,52 @@
+name: Live Solana token validation
+
+on:
+  push:
+    branches:
+      - feat/live-solana-validation-smoke
+    paths:
+      - '.github/workflows/live-solana-validation.yml'
+  workflow_dispatch:
+    inputs:
+      mint:
+        description: Solana token mint address
+        required: true
+        type: string
+        default: 8TiMkgvsrat9tM2esko8zVTt99LZLpefUM4SnZaziXaQ
+      bonding_curve:
+        description: Pump.fun bonding curve account
+        required: true
+        type: string
+        default: 7Z3TTGBeuibZH1AjCrCvwfKE1eazPWn42yxc3A5BnGNS
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      SOLANA_RPC_HTTP_URL: ${{ secrets.SOLANA_RPC_HTTP_URL || 'https://api.mainnet-beta.solana.com' }}
+    steps:
+      - name: Check out validation branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm install
+      - name: Run read-only live mainnet validation
+        run: |
+          MINT="${{ inputs.mint || '8TiMkgvsrat9tM2esko8zVTt99LZLpefUM4SnZaziXaQ' }}"
+          CURVE="${{ inputs.bonding_curve || '7Z3TTGBeuibZH1AjCrCvwfKE1eazPWn42yxc3A5BnGNS' }}"
+          npm --workspace apps/api run validate:solana -- --mint "$MINT" --bonding-curve "$CURVE" | tee live-validation.json
+      - name: Save validation output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-solana-validation
+          path: live-validation.json
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assessAndPersistLaunch, collectSolanaRiskFeatures, collectTradingDistributionEvidence, SOLANA_TOKEN_PROGRAMS, type EvidenceRpc } from '../src/solana-evidence.js';
+import { assessAndPersistLaunch, collectSolanaRiskFeatures, collectTradingDistributionEvidence, collectPumpSwapLiquidityEvidence, decodePumpSwapPool, SOLANA_TOKEN_PROGRAMS, type EvidenceRpc } from '../src/solana-evidence.js';
 
 const mint = 'Mint111111111111111111111111111111111111';
 const curveAddress = 'Curve1111111111111111111111111111111111';
@@ -281,4 +281,94 @@ test('flags a concentrated trading sample after minimum evidence coverage is met
   assert.equal(result.healthy, false);
   assert.equal(result.sampleSize, 20);
   assert.equal(result.topWalletSharePct, 50);
+});
+
+
+const pumpswapProgram = 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA';
+function encodeTestKey(bytes: Buffer): string {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  let value = 0n;
+  for (const byte of bytes) value = (value << 8n) | BigInt(byte);
+  let encoded = '';
+  while (value > 0n) { const remainder = Number(value % 58n); encoded = alphabet[remainder] + encoded; value /= 58n; }
+  for (const byte of bytes) { if (byte !== 0) break; encoded = '1' + encoded; }
+  return encoded || '1';
+}
+const poolMint = encodeTestKey(Buffer.alloc(32, 3));
+const quoteMint = encodeTestKey(Buffer.alloc(32, 4));
+const baseVault = encodeTestKey(Buffer.alloc(32, 5));
+const quoteVault = encodeTestKey(Buffer.alloc(32, 6));
+const poolAddress = encodeTestKey(Buffer.alloc(32, 7));
+const poolAuthority = encodeTestKey(Buffer.alloc(32, 8));
+
+function pumpSwapPoolAccount(options: { owner?: string; discriminator?: number[] } = {}) {
+  const data = Buffer.alloc(243);
+  data.set(options.discriminator ?? [241, 154, 109, 4, 17, 177, 109, 188], 0);
+  data.writeUInt8(254, 8);
+  data.writeUInt16LE(0, 9);
+  data.set(Buffer.alloc(32, 9), 11); // creator
+  data.set(Buffer.alloc(32, 3), 43); // base mint
+  data.set(Buffer.alloc(32, 4), 75); // quote mint
+  data.set(Buffer.alloc(32, 10), 107); // LP mint
+  data.set(Buffer.alloc(32, 5), 139); // base vault
+  data.set(Buffer.alloc(32, 6), 171); // quote vault
+  data.writeBigUInt64LE(1000n, 203);
+  data.set(Buffer.alloc(32, 11), 211); // coin creator
+  return { owner: options.owner ?? pumpswapProgram, executable: false, data: [data.toString('base64'), 'base64'] };
+}
+function pumpSwapVault(tokenMint: string, amount: string, authority = poolAuthority) {
+  return {
+    owner: SOLANA_TOKEN_PROGRAMS.TOKEN_PROGRAM,
+    executable: false,
+    data: { program: 'spl-token', parsed: { type: 'account', info: {
+      mint: tokenMint, owner: authority, state: 'initialized', tokenAmount: { amount }
+    } } }
+  };
+}
+
+test('decodes PumpSwap pool only from the official program and documented account layout', () => {
+  const decoded = decodePumpSwapPool(pumpSwapPoolAccount());
+  assert.deepEqual(decoded, { baseMint: poolMint, quoteMint, baseVault, quoteVault });
+  assert.equal(decodePumpSwapPool(pumpSwapPoolAccount({ owner: programId })), null);
+  assert.equal(decodePumpSwapPool(pumpSwapPoolAccount({ discriminator: [0,0,0,0,0,0,0,0] })), null);
+});
+
+test('verifies migrated PumpSwap liquidity from matching initialized vaults with positive reserves', async () => {
+  const rpc = new MockRpc((method) => {
+    if (method === 'getProgramAccounts') return [{ pubkey: poolAddress, account: pumpSwapPoolAccount() }];
+    if (method === 'getMultipleAccounts') return [
+      pumpSwapVault(poolMint, '2500000'), pumpSwapVault(quoteMint, '900000000')
+    ];
+    return null;
+  });
+  const result = await collectPumpSwapLiquidityEvidence(rpc, poolMint);
+  assert.equal(result.verified, true);
+  assert.equal(result.poolAddress, poolAddress);
+  assert.equal(result.quoteMint, quoteMint);
+  assert.equal(result.baseReserve, '2500000');
+  assert.equal(result.quoteReserve, '900000000');
+});
+
+test('keeps PumpSwap liquidity unknown when vault mint or authority validation fails', async () => {
+  for (const vaults of [
+    [pumpSwapVault(quoteMint, '100'), pumpSwapVault(quoteMint, '200')],
+    [pumpSwapVault(poolMint, '100'), pumpSwapVault(quoteMint, '200', encodeTestKey(Buffer.alloc(32, 12)))]
+  ]) {
+    const rpc = new MockRpc((method) => method === 'getProgramAccounts'
+      ? [{ pubkey: poolAddress, account: pumpSwapPoolAccount() }]
+      : method === 'getMultipleAccounts' ? vaults : null);
+    const result = await collectPumpSwapLiquidityEvidence(rpc, poolMint);
+    assert.equal(result.verified, null);
+  }
+});
+
+test('does not verify PumpSwap pools with zero base or quote reserves', async () => {
+  const rpc = new MockRpc((method) => method === 'getProgramAccounts'
+    ? [{ pubkey: poolAddress, account: pumpSwapPoolAccount() }]
+    : method === 'getMultipleAccounts'
+      ? [pumpSwapVault(poolMint, '0'), pumpSwapVault(quoteMint, '900')]
+      : null);
+  const result = await collectPumpSwapLiquidityEvidence(rpc, poolMint);
+  assert.equal(result.verified, false);
+  assert.equal(result.baseReserve, '0');
 });
