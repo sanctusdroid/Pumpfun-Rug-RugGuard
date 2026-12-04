@@ -18,6 +18,7 @@ export class ProductionWorker {
   private runningReassessment = false;
   private runningNotifications = false;
   private stopped = true;
+  private readonly activeTasks = new Set<Promise<void>>();
 
   constructor(private readonly pool: Pool, private readonly config: WorkerConfig) {
     this.rpc = new SolanaEvidenceRpc(config.httpUrl);
@@ -26,10 +27,10 @@ export class ProductionWorker {
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
-    void this.reassessBatch();
-    void this.retryNotifications();
-    this.reassessTimer = setInterval(() => void this.reassessBatch(), this.config.reassessIntervalMs ?? 5 * 60_000);
-    this.notificationTimer = setInterval(() => void this.retryNotifications(), this.config.notificationIntervalMs ?? 30_000);
+    this.scheduleReassessment();
+    this.scheduleNotificationRetry();
+    this.reassessTimer = setInterval(() => this.scheduleReassessment(), this.config.reassessIntervalMs ?? 5 * 60_000);
+    this.notificationTimer = setInterval(() => this.scheduleNotificationRetry(), this.config.notificationIntervalMs ?? 30_000);
     this.reassessTimer.unref?.();
     this.notificationTimer.unref?.();
   }
@@ -40,7 +41,21 @@ export class ProductionWorker {
     if (this.notificationTimer) clearInterval(this.notificationTimer);
     this.reassessTimer = null;
     this.notificationTimer = null;
-    // In-flight work is bounded by the RPC timeout; don't start new batches.
+    // Drain in-flight work before the API closes the shared database pool.
+    await Promise.all([...this.activeTasks]);
+  }
+
+  private track(task: Promise<void>): void {
+    this.activeTasks.add(task);
+    void task.finally(() => this.activeTasks.delete(task));
+  }
+
+  private scheduleReassessment(): void {
+    this.track(this.reassessBatch());
+  }
+
+  private scheduleNotificationRetry(): void {
+    this.track(this.retryNotifications());
   }
 
   private async reassessBatch(): Promise<void> {
