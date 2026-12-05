@@ -47,7 +47,7 @@ export type MintSupplyStatus = 'positive' | 'zero' | 'unavailable';
 export function classifyMintSupply(response: { value?: { amount?: string; decimals?: number } } | null, expectedDecimals: number): MintSupplyStatus {
   const amount = response?.value?.amount;
   const decimals = response?.value?.decimals;
-  if (typeof amount !== 'string' || !/^\\d+$/.test(amount)
+  if (typeof amount !== 'string' || !/^\d+$/.test(amount)
     || !Number.isInteger(decimals) || decimals !== expectedDecimals) return 'unavailable';
   try { return BigInt(amount) > 0n ? 'positive' : 'zero'; } catch { return 'unavailable'; }
 }
