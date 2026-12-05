@@ -11,7 +11,9 @@ const mint = 'So11111111111111111111111111111111111111112';
 const authority = '11111111111111111111111111111111';
 const creator = 'Vote111111111111111111111111111111111111111';
 
-function transaction(programId: string, type = 'initializeMint') {
+type ParsedTx = NonNullable<Parameters<typeof extractMintInitializations>[0]>;
+
+function transaction(programId: string, type = 'initializeMint'): ParsedTx {
   return {
     blockTime: 1_765_000_000,
     transaction: {
