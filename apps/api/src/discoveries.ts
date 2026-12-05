@@ -14,7 +14,7 @@ export async function discoveryRoutes(app: FastifyInstance, options: { pool: Poo
     const { limit, offset } = parsed.data;
     const result = await options.pool.query(
       `SELECT mint, token_program_id, mint_authority, freeze_authority, decimals,
-        creator, signature, slot, block_time, launch_source, instruction_program_ids,
+        transaction_signer, signature, slot, block_time, launch_source, instruction_program_ids,
         supply_status, tradability_status, discovered_at
        FROM token_discoveries
        ORDER BY slot DESC, discovered_at DESC
@@ -29,7 +29,7 @@ export async function discoveryRoutes(app: FastifyInstance, options: { pool: Poo
         mintAuthority: row.mint_authority,
         freezeAuthority: row.freeze_authority,
         decimals: Number(row.decimals),
-        creator: row.creator,
+        transactionSigner: row.transaction_signer,
         signature: row.signature,
         slot: Number(row.slot),
         launchedAt: row.block_time ? new Date(String(row.block_time)).toISOString() : null,
