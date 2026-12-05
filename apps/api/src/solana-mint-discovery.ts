@@ -187,7 +187,7 @@ export class SolanaMintDiscoveryIndexer {
 
   private async processNotification(notification: LogsNotification): Promise<void> {
     const signature = notification.value.signature;
-    if (!notification.value.logs?.some((line) => /Instruction: InitializeMint2?\\b/.test(line))) return;
+    if (!notification.value.logs?.some((line) => /Instruction: InitializeMint2?\b/.test(line))) return;
     if (this.inFlight.has(signature)) return;
     this.inFlight.add(signature);
     try {
