@@ -3,7 +3,6 @@ import { SolanaEvidenceRpc } from './solana-evidence.js';
 
 export const SPL_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 export const TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
-export const PUMP_PROGRAM_ID = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P';
 
 const TOKEN_PROGRAMS = [SPL_TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID] as const;
 interface ParsedInstruction {
@@ -94,7 +93,7 @@ export function extractMintInitializations(
       decimals: info.decimals!,
       transactionSigner: creator,
       instructionProgramIds: programIds,
-      launchSource: programIds.includes(PUMP_PROGRAM_ID) ? 'pump_fun' : 'unknown'
+      launchSource: 'unknown'
     });
   }
   return results;
