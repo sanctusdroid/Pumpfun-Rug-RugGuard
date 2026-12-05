@@ -48,7 +48,7 @@ test('discovers standard SPL Token mint initialization', () => {
 
 test('discovers Token-2022 mint initialization and labels Pump.fun source', () => {
   const tx = transaction(TOKEN_2022_PROGRAM_ID);
-  tx.transaction.message.instructions.push({
+  tx.transaction!.message!.instructions!.push({
     programId: PUMP_PROGRAM_ID,
     parsed: { type: 'create', info: {} }
   });
@@ -61,22 +61,22 @@ test('discovers Token-2022 mint initialization and labels Pump.fun source', () =
 
 test('ignores failed transactions and non-initialization token instructions', () => {
   const failed = transaction(SPL_TOKEN_PROGRAM_ID);
-  failed.meta.err = { InstructionError: [0, 'Custom'] };
+  failed.meta!.err = { InstructionError: [0, 'Custom'] };
   assert.deepEqual(extractMintInitializations(failed), []);
   assert.deepEqual(extractMintInitializations(transaction(SPL_TOKEN_PROGRAM_ID, 'transfer')), []);
 });
 
 test('ignores invalid decimals and instructions from unrelated programs', () => {
   const invalid = transaction(SPL_TOKEN_PROGRAM_ID);
-  invalid.transaction.message.instructions[0].parsed.info.decimals = 19;
+  invalid.transaction!.message!.instructions![0].parsed!.info!.decimals = 19;
   assert.deepEqual(extractMintInitializations(invalid), []);
   assert.deepEqual(extractMintInitializations(transaction(authority)), []);
 });
 
 test('extracts mint initialization from inner instructions', () => {
   const tx = transaction(SPL_TOKEN_PROGRAM_ID);
-  tx.transaction.message.instructions = [];
-  tx.meta.innerInstructions = [{
+  tx.transaction!.message!.instructions = [];
+  tx.meta!.innerInstructions = [{
     instructions: [{
       programId: SPL_TOKEN_PROGRAM_ID,
       parsed: {
