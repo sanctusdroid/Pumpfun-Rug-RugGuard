@@ -6,14 +6,6 @@ export const TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuE
 export const PUMP_PROGRAM_ID = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P';
 
 const TOKEN_PROGRAMS = [SPL_TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID] as const;
-const IGNORED_PROGRAMS = new Set([
-  SPL_TOKEN_PROGRAM_ID,
-  TOKEN_2022_PROGRAM_ID,
-  '11111111111111111111111111111111',
-  'ComputeBudget111111111111111111111111111111',
-  'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
-]);
-
 interface ParsedInstruction {
   programId?: string;
   program?: string;
