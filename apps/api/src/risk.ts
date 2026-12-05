@@ -15,6 +15,8 @@ export interface RiskFeatures {
   tradingSampleSize?: number | null;
   tradingUniqueTraders?: number | null;
   tradingTopWalletSharePct?: number | null;
+  /** Venues represented in the bounded recent transaction sample. */
+  tradingVenues?: string[];
   pumpSwapPoolAddress?: string | null;
   pumpSwapQuoteMint?: string | null;
   pumpSwapBaseReserve?: string | null;
