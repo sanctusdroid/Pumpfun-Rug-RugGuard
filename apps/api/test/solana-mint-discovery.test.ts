@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   extractMintInitializations,
+  classifyMintSupply,
   SPL_TOKEN_PROGRAM_ID,
   TOKEN_2022_PROGRAM_ID,
   PUMP_PROGRAM_ID
@@ -89,4 +90,12 @@ test('extracts mint initialization from inner instructions', () => {
   assert.ok(result);
   assert.equal(result.freezeAuthority, authority);
   assert.equal(result.decimals, 9);
+});
+
+test('classifies mint supply only when raw amount and decimals validate', () => {
+  assert.equal(classifyMintSupply({ value: { amount: '1000000', decimals: 6 } }, 6), 'positive');
+  assert.equal(classifyMintSupply({ value: { amount: '0', decimals: 6 } }, 6), 'zero');
+  assert.equal(classifyMintSupply({ value: { amount: 'not-a-number', decimals: 6 } }, 6), 'unavailable');
+  assert.equal(classifyMintSupply({ value: { amount: '100', decimals: 9 } }, 6), 'unavailable');
+  assert.equal(classifyMintSupply(null, 6), 'unavailable');
 });
