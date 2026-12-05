@@ -61,6 +61,12 @@ The public launch endpoints read indexed records:
 
 No launch data is fabricated when the indexer is disabled or has not indexed any events.
 
+## Solana-wide mint discovery
+
+The broader mint listener is opt-in and separate from the Pump.fun launch indexer. Apply migration 007 to existing databases, then set `MINT_DISCOVERY_ENABLED=true` while configuring the same `SOLANA_RPC_HTTP_URL` and `SOLANA_RPC_WS_URL` endpoints. It subscribes to both the SPL Token and Token-2022 programs, filters logs for mint initialization instructions before fetching parsed transactions, and stores newly initialized mints in `token_discoveries`. The listener deduplicates by mint, reconnects with bounded backoff, and records token program, authorities, decimals, signer, slot, signature, and observed instruction program IDs. `GET /v1/discoveries?limit=50&offset=0` exposes these raw discoveries.
+
+**Important boundary:** a mint initialization is not proof that a token has launched, has circulating supply, has a liquidity pool, or is tradable. New discoveries are therefore marked `supplyStatus: unverified` and `tradabilityStatus: unverified`; they do not enter the qualified 70–99 feed or receive a risk score from mint creation alone. Pump.fun CreateEvent launches continue through the existing launch-specific pipeline. Broader launchpad attribution, supply/metadata checks, DEX pool verification, risk assessment for non-Pump launches, and historical gap backfill are follow-up work. The listener relies on live WebSocket subscriptions; it does not yet recover events missed during downtime. Token-program subscriptions can be high-volume, so shared public RPC is for development only; use an appropriately provisioned Solana RPC endpoint for sustained ingestion. The shared per-process RPC throttle applies to HTTP requests, but provider quotas and multi-replica coordination remain external concerns.
+
 ## Stage 4: watchlists and notifications
 
 Free authenticated accounts can save indexed tokens to a private per-user watchlist. The API stores notification preferences, Expo push tokens, and in-app notification history. Subsequent risk changes can generate deduplicated alerts. Push delivery uses the free Expo Push Service. Configure `EXPO_PUBLIC_EAS_PROJECT_ID` in the mobile app's environment and use an EAS development or production build for remote push. Expo ticket acceptance is recorded as `submitted`, not as proof the device displayed the alert. Apply migration 005 to existing databases before using these endpoints.
