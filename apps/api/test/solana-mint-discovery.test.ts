@@ -5,7 +5,6 @@ import {
   classifyMintSupply,
   SPL_TOKEN_PROGRAM_ID,
   TOKEN_2022_PROGRAM_ID,
-  PUMP_PROGRAM_ID
 } from '../src/solana-mint-discovery.js';
 
 const mint = 'So11111111111111111111111111111111111111112';
@@ -47,17 +46,12 @@ test('discovers standard SPL Token mint initialization', () => {
   assert.equal(result.launchSource, 'unknown');
 });
 
-test('discovers Token-2022 mint initialization and labels Pump.fun source', () => {
+test('discovers Token-2022 mint initialization without guessing launch source', () => {
   const tx = transaction(TOKEN_2022_PROGRAM_ID);
-  tx.transaction!.message!.instructions!.push({
-    programId: PUMP_PROGRAM_ID,
-    parsed: { type: 'create', info: {} }
-  });
   const [result] = extractMintInitializations(tx);
   assert.ok(result);
   assert.equal(result.tokenProgramId, TOKEN_2022_PROGRAM_ID);
-  assert.equal(result.launchSource, 'pump_fun');
-  assert.ok(result.instructionProgramIds.includes(PUMP_PROGRAM_ID));
+  assert.equal(result.launchSource, 'unknown');
 });
 
 test('ignores failed transactions and non-initialization token instructions', () => {
