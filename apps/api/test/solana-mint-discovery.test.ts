@@ -20,6 +20,7 @@ function transaction(programId: string, type = 'initializeMint', launchpad?: { p
       message: {
         accountKeys: [{ pubkey: creator, signer: true }, { pubkey: authority, signer: false }],
         instructions: [
+          ...(launchpad ? [{ programId: launchpad.programId, parsed: { type: launchpad.type } }] : []),
           {
             programId,
             parsed: {
