@@ -301,6 +301,7 @@ export interface TradingDistributionEvidence {
   sampleSize: number | null;
   uniqueTraders: number | null;
   topWalletSharePct: number | null;
+  venues: string[];
 }
 
 function tokenAmount(balance: TokenBalance | undefined): bigint | null {
@@ -310,19 +311,33 @@ function tokenAmount(balance: TokenBalance | undefined): bigint | null {
 
 export async function collectTradingDistributionEvidence(
   rpc: EvidenceRpc,
-  args: { mint: string; bondingCurve: string; programId: string }
+  args: { mint: string; bondingCurve: string; programId: string; pumpSwapPool?: string | null }
 ): Promise<TradingDistributionEvidence> {
   const unknown: TradingDistributionEvidence = {
-    healthy: null, sampleSize: null, uniqueTraders: null, topWalletSharePct: null
+    healthy: null, sampleSize: null, uniqueTraders: null, topWalletSharePct: null, venues: []
   };
-  const signatures = await rpc.call<SignatureInfo[]>('getSignaturesForAddress', [
-    args.bondingCurve, { limit: 50, commitment: 'confirmed' }
-  ]);
-  if (!Array.isArray(signatures) || signatures.length === 0) return unknown;
-
-  const candidateSignatures = signatures
-    .filter((item) => item && item.err === null && typeof item.signature === 'string')
-    .slice(0, 30);
+  const sources = [
+    { address: args.bondingCurve, venue: 'pump_bonding_curve' },
+    ...(args.pumpSwapPool ? [{ address: args.pumpSwapPool, venue: 'pumpswap_pool' }] : [])
+  ];
+  const signatureResults = await Promise.all(sources.map(({ address }) =>
+    rpc.call<SignatureInfo[]>('getSignaturesForAddress', [
+      address, { limit: 50, commitment: 'confirmed' }
+    ])
+  ));
+  const signatureVenues = new Map<string, Set<string>>();
+  for (let i = 0; i < signatureResults.length; i += 1) {
+    const signatures = signatureResults[i];
+    if (!Array.isArray(signatures)) continue;
+    for (const item of signatures.slice(0, 30)) {
+      if (!item || item.err !== null || typeof item.signature !== 'string') continue;
+      const venues = signatureVenues.get(item.signature) ?? new Set<string>();
+      venues.add(sources[i].venue);
+      signatureVenues.set(item.signature, venues);
+    }
+  }
+  const candidateSignatures = [...signatureVenues.keys()].map((signature) => ({ signature }));
+  if (candidateSignatures.length === 0) return unknown;
   const transactions: Array<TradingTransaction | null> = [];
   // Keep RPC fan-out bounded so a launch cannot trigger dozens of concurrent requests.
   for (let index = 0; index < candidateSignatures.length; index += 5) {
@@ -339,9 +354,14 @@ export async function collectTradingDistributionEvidence(
 
   const walletActivity = new Map<string, bigint>();
   let sampleSize = 0;
-  for (const transaction of transactions) {
+  const observedVenues = new Set<string>();
+  const supportedPrograms = [args.programId, PUMPSWAP_PROGRAM_ID];
+  for (let transactionIndex = 0; transactionIndex < transactions.length; transactionIndex += 1) {
+    const transaction = transactions[transactionIndex];
+    const signature = candidateSignatures[transactionIndex]?.signature;
     const meta = transaction?.meta;
-    if (!meta || meta.err !== null || !meta.logMessages?.some((line) => line.includes(`Program ${args.programId} invoke`))) continue;
+    if (!meta || meta.err !== null || !meta.logMessages?.some((line) =>
+      supportedPrograms.some((programId) => line.includes(`Program ${programId} invoke`)))) continue;
     const before = new Map<number, TokenBalance>();
     const after = new Map<number, TokenBalance>();
     for (const balance of meta.preTokenBalances ?? []) {
@@ -371,6 +391,7 @@ export async function collectTradingDistributionEvidence(
     const activeWallets = [...deltas.entries()].filter(([, delta]) => delta !== 0n);
     if (activeWallets.length < 2) continue;
     sampleSize += 1;
+    for (const venue of signatureVenues.get(signature ?? '') ?? []) observedVenues.add(venue);
     for (const [owner, delta] of activeWallets) {
       const magnitude = delta < 0n ? -delta : delta;
       walletActivity.set(owner, (walletActivity.get(owner) ?? 0n) + magnitude);
@@ -378,17 +399,18 @@ export async function collectTradingDistributionEvidence(
   }
 
   if (sampleSize < 20 || walletActivity.size < 5) {
-    return { ...unknown, sampleSize, uniqueTraders: walletActivity.size };
+    return { ...unknown, sampleSize, uniqueTraders: walletActivity.size, venues: [...observedVenues].sort() };
   }
   const totalActivity = [...walletActivity.values()].reduce((sum, value) => sum + value, 0n);
-  if (totalActivity <= 0n) return { ...unknown, sampleSize, uniqueTraders: walletActivity.size };
+  if (totalActivity <= 0n) return { ...unknown, sampleSize, uniqueTraders: walletActivity.size, venues: [...observedVenues].sort() };
   const largestWallet = [...walletActivity.values()].reduce((max, value) => value > max ? value : max, 0n);
   const topWalletSharePct = Number((largestWallet * 10_000n + totalActivity - 1n) / totalActivity) / 100;
   return {
     healthy: topWalletSharePct <= 35,
     sampleSize,
     uniqueTraders: walletActivity.size,
-    topWalletSharePct
+    topWalletSharePct,
+    venues: [...observedVenues].sort()
   };
 }
 
@@ -500,11 +522,14 @@ export async function assessAndPersistLaunch(
     features.creatorHistorySource = 'indexed_launches_only';
     // Launch counts are not rug outcomes. Never label a creator clear from counts alone.
   }
-  const trading = await collectTradingDistributionEvidence(rpc, args);
+  const trading = await collectTradingDistributionEvidence(rpc, {
+    ...args, pumpSwapPool: features.pumpSwapPoolAddress
+  });
   features.tradingDistributionHealthy = trading.healthy;
   features.tradingSampleSize = trading.sampleSize;
   features.tradingUniqueTraders = trading.uniqueTraders;
   features.tradingTopWalletSharePct = trading.topWalletSharePct;
+  features.tradingVenues = trading.venues;
   await persistRiskAssessment(pool, args.mint, features);
 }
 
