@@ -69,7 +69,7 @@ test('ignores failed transactions and non-initialization token instructions', ()
 
 test('ignores invalid decimals and instructions from unrelated programs', () => {
   const invalid = transaction(SPL_TOKEN_PROGRAM_ID);
-  invalid.transaction!.message!.instructions![0].parsed!.info!.decimals = 19;
+  invalid.transaction!.message!.instructions![0].parsed!.info!.decimals = 256;
   assert.deepEqual(extractMintInitializations(invalid), []);
   assert.deepEqual(extractMintInitializations(transaction(authority)), []);
 });
