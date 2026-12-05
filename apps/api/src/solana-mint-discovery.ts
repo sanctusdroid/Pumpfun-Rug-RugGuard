@@ -70,9 +70,8 @@ export function extractMintInitializations(
     .flatMap((group) => group.instructions ?? []);
   const instructions = [...outer, ...inner];
   const keys = message.accountKeys ?? [];
-  const creator = keys.find((key) => typeof key !== 'string' && key.signer)?.toString()
-    ?? (keys.find((key) => typeof key !== 'string' && key.signer) as { pubkey: string } | undefined)?.pubkey
-    ?? null;
+  const signer = keys.find((key) => typeof key !== 'string' && key.signer);
+  const creator = typeof signer === 'string' ? signer : signer?.pubkey ?? null;
   const programIds = [...new Set(instructions
     .map((instruction) => instruction.programId)
     .filter((id): id is string => typeof id === 'string'))].sort();
