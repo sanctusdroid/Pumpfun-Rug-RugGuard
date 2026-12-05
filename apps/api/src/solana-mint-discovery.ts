@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { SolanaEvidenceRpc } from './solana-evidence.js';
+import { findVerifiedNonPumpPool } from './solana-venue-evidence.js';
 
 export const SPL_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 export const TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
@@ -51,7 +52,31 @@ export interface MintInitialization {
   decimals: number;
   transactionSigner: string | null;
   instructionProgramIds: string[];
-  launchSource: 'pump_fun' | 'unknown';
+  launchSource: 'pump_fun' | 'raydium_launchlab' | 'meteora_dbc' | 'moonshot' | 'unknown';
+}
+
+function normalizeInstructionType(value: string | undefined): string {
+  return (value ?? '').replace(/[_-]/g, '').toLowerCase();
+}
+
+const LAUNCHPAD_INSTRUCTIONS = new Map<string, { source: MintInitialization['launchSource']; names: Set<string> }>([
+  ['6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P', { source: 'pump_fun', names: new Set(['create', 'createv2']) }],
+  ['LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj', { source: 'raydium_launchlab', names: new Set(['initializev2', 'initializewithtoken2022']) }],
+  ['dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN', { source: 'meteora_dbc', names: new Set(['initializevirtualpoolwithspltoken', 'initializevirtualpoolwithtoken2022']) }],
+  ['MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagDL3qcqUQTrG', { source: 'moonshot', names: new Set(['tokenmint']) }]
+]);
+
+function detectLaunchSource(instructions: ParsedInstruction[]): MintInitialization['launchSource'] {
+  const sources = new Set<MintInitialization['launchSource']>();
+  for (const instruction of instructions) {
+    if (!instruction.programId) continue;
+    const config = LAUNCHPAD_INSTRUCTIONS.get(instruction.programId);
+    if (config && config.names.has(normalizeInstructionType(instruction.parsed?.type))) {
+      sources.add(config.source);
+    }
+  }
+  // Ambiguous multi-launch transactions remain unattributed.
+  return sources.size === 1 ? [...sources][0] : 'unknown';
 }
 
 function isMintInitialization(instruction: ParsedInstruction): boolean {
@@ -73,7 +98,7 @@ export function extractMintInitializations(
   const keys = message.accountKeys ?? [];
   const signer = keys.find((key) => typeof key !== 'string' && key.signer);
   const creator = typeof signer === 'string' ? signer : signer?.pubkey ?? null;
-  const programIds = [...new Set(instructions
+  const launchSource = detectLaunchSource(instructions);\n  const programIds = [...new Set(instructions
     .map((instruction) => instruction.programId)
     .filter((id): id is string => typeof id === 'string'))].sort();
 
@@ -93,7 +118,7 @@ export function extractMintInitializations(
       decimals: info.decimals!,
       transactionSigner: creator,
       instructionProgramIds: programIds,
-      launchSource: 'unknown'
+      launchSource
     });
   }
   return results;
@@ -219,6 +244,26 @@ export class SolanaMintDiscoveryIndexer {
             mint.launchSource, JSON.stringify(mint.instructionProgramIds), supplyStatus
           ]
         );
+        if (supplyStatus === 'positive'
+          && ['raydium_launchlab', 'meteora_dbc', 'moonshot'].includes(mint.launchSource)) {
+          try {
+            const poolEvidence = await findVerifiedNonPumpPool(this.rpc, mint.mint);
+            if (poolEvidence) {
+              await this.pool.query(
+                `UPDATE token_discoveries SET pool_status = 'verified',
+                   liquidity_venue = $2, pool_address = $3, quote_mint = $4,
+                   base_reserve = $5, quote_reserve = $6, pool_checked_at = NOW()
+                 WHERE mint = $1 AND supply_status = 'positive'`,
+                [mint.mint, poolEvidence.venue, poolEvidence.poolAddress, poolEvidence.quoteMint,
+                  poolEvidence.baseReserve, poolEvidence.quoteReserve]
+              );
+            }
+          } catch (error) {
+            console.warn('Non-Pump pool verification unavailable:', {
+              mint: mint.mint, error: error instanceof Error ? error.message : 'unknown'
+            });
+          }
+        }
       }
     } finally {
       this.inFlight.delete(signature);
