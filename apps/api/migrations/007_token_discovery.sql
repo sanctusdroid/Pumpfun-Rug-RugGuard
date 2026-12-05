@@ -3,8 +3,8 @@ CREATE TABLE IF NOT EXISTS token_discoveries (
   token_program_id TEXT NOT NULL,
   mint_authority TEXT,
   freeze_authority TEXT,
-  decimals SMALLINT NOT NULL CHECK (decimals BETWEEN 0 AND 18),
-  creator TEXT,
+  decimals SMALLINT NOT NULL CHECK (decimals BETWEEN 0 AND 255),
+  transaction_signer TEXT,
   signature TEXT NOT NULL,
   slot BIGINT NOT NULL,
   block_time TIMESTAMPTZ,
@@ -23,6 +23,6 @@ CREATE INDEX IF NOT EXISTS token_discoveries_slot_idx
 CREATE INDEX IF NOT EXISTS token_discoveries_discovered_at_idx
   ON token_discoveries(discovered_at DESC);
 CREATE INDEX IF NOT EXISTS token_discoveries_creator_idx
-  ON token_discoveries(creator);
+  ON token_discoveries(transaction_signer);
 CREATE INDEX IF NOT EXISTS token_discoveries_status_idx
   ON token_discoveries(supply_status, tradability_status);
