@@ -15,7 +15,8 @@ export async function discoveryRoutes(app: FastifyInstance, options: { pool: Poo
     const result = await options.pool.query(
       `SELECT mint, token_program_id, mint_authority, freeze_authority, decimals,
         transaction_signer, signature, slot, block_time, launch_source, instruction_program_ids,
-        supply_status, tradability_status, pool_status, liquidity_venue, pool_address, quote_mint,\n        base_reserve, quote_reserve, pool_checked_at, discovered_at
+        supply_status, tradability_status, pool_status, liquidity_venue, pool_address, quote_mint,
+        base_reserve, quote_reserve, pool_checked_at, discovered_at
        FROM token_discoveries
        ORDER BY slot DESC, discovered_at DESC
        LIMIT $1 OFFSET $2`,
