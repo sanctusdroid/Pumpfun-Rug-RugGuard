@@ -58,7 +58,7 @@ export interface MintInitialization {
   mintAuthority: string | null;
   freezeAuthority: string | null;
   decimals: number;
-  creator: string | null;
+  transactionSigner: string | null;
   instructionProgramIds: string[];
   launchSource: 'pump_fun' | 'unknown';
 }
@@ -92,7 +92,7 @@ export function extractMintInitializations(
     const info = instruction.parsed?.info;
     if (!programId || !TOKEN_PROGRAMS.includes(programId as typeof TOKEN_PROGRAMS[number])
       || !isMintInitialization(instruction) || !info?.mint
-      || !Number.isInteger(info.decimals) || info.decimals! < 0 || info.decimals! > 18) continue;
+      || !Number.isInteger(info.decimals) || info.decimals! < 0 || info.decimals! > 255) continue;
 
     results.push({
       mint: info.mint,
@@ -100,7 +100,7 @@ export function extractMintInitializations(
       mintAuthority: typeof info.mintAuthority === 'string' ? info.mintAuthority : null,
       freezeAuthority: typeof info.freezeAuthority === 'string' ? info.freezeAuthority : null,
       decimals: info.decimals!,
-      creator,
+      transactionSigner: creator,
       instructionProgramIds: programIds,
       launchSource: programIds.includes(PUMP_PROGRAM_ID) ? 'pump_fun' : 'unknown'
     });
@@ -218,12 +218,12 @@ export class SolanaMintDiscoveryIndexer {
         await this.pool.query(
           `INSERT INTO token_discoveries (
             mint, token_program_id, mint_authority, freeze_authority, decimals,
-            creator, signature, slot, block_time, launch_source, instruction_program_ids, supply_status
+            transaction_signer, signature, slot, block_time, launch_source, instruction_program_ids, supply_status
           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12)
           ON CONFLICT (mint) DO NOTHING`,
           [
             mint.mint, mint.tokenProgramId, mint.mintAuthority, mint.freezeAuthority,
-            mint.decimals, mint.creator, signature, notification.context.slot,
+            mint.decimals, mint.transactionSigner, signature, notification.context.slot,
             transaction?.blockTime ? new Date(transaction.blockTime * 1000) : null,
             mint.launchSource, JSON.stringify(mint.instructionProgramIds), supplyStatus
           ]
