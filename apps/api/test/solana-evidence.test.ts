@@ -372,3 +372,46 @@ test('does not verify PumpSwap pools with zero base or quote reserves', async ()
   assert.equal(result.verified, false);
   assert.equal(result.baseReserve, '0');
 });
+
+
+test('includes validated PumpSwap pool swaps in the graduated-token trading sample', async () => {
+  const pumpSignatures = Array.from({ length: 10 }, (_, index) => ({ signature: `curve-${index}`, err: null }));
+  const swapSignatures = Array.from({ length: 10 }, (_, index) => ({ signature: `swap-${index}`, err: null }));
+  const calls: string[] = [];
+  const rpc = new MockRpc((method, params) => {
+    if (method === 'getSignaturesForAddress') {
+      const address = String(params[0]);
+      calls.push(address);
+      return address === curveAddress ? pumpSignatures : swapSignatures;
+    }
+    if (method === 'getTransaction') {
+      const signature = String(params[0]);
+      const index = Number(signature.split('-')[1]);
+      const buyer = `BuyerWallet${index % 5}`;
+      const seller = `SellerWallet${index % 5}`;
+      const program = signature.startsWith('swap-') ? pumpswapProgram : programId;
+      return {
+        meta: {
+          err: null,
+          logMessages: [`Program ${program} invoke [1]`],
+          preTokenBalances: [
+            { accountIndex: 1, mint, owner: seller, uiTokenAmount: { amount: '1000' } },
+            { accountIndex: 2, mint, owner: buyer, uiTokenAmount: { amount: '0' } }
+          ],
+          postTokenBalances: [
+            { accountIndex: 1, mint, owner: seller, uiTokenAmount: { amount: '900' } },
+            { accountIndex: 2, mint, owner: buyer, uiTokenAmount: { amount: '100' } }
+          ]
+        }
+      };
+    }
+    return null;
+  });
+  const result = await collectTradingDistributionEvidence(rpc, {
+    mint, bondingCurve: curveAddress, programId, pumpSwapPool: poolAddress
+  });
+  assert.deepEqual(calls.sort(), [curveAddress, poolAddress].sort());
+  assert.equal(result.healthy, true);
+  assert.equal(result.sampleSize, 20);
+  assert.deepEqual(result.venues, ['pump_bonding_curve', 'pumpswap_pool']);
+});
