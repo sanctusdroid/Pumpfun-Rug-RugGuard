@@ -43,7 +43,7 @@ test('discovers standard SPL Token mint initialization', () => {
   assert.equal(result.mintAuthority, authority);
   assert.equal(result.freezeAuthority, null);
   assert.equal(result.decimals, 6);
-  assert.equal(result.creator, creator);
+  assert.equal(result.transactionSigner, creator);
   assert.equal(result.launchSource, 'unknown');
 });
 
