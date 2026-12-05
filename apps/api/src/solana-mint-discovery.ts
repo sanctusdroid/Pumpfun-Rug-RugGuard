@@ -98,7 +98,8 @@ export function extractMintInitializations(
   const keys = message.accountKeys ?? [];
   const signer = keys.find((key) => typeof key !== 'string' && key.signer);
   const creator = typeof signer === 'string' ? signer : signer?.pubkey ?? null;
-  const launchSource = detectLaunchSource(instructions);\n  const programIds = [...new Set(instructions
+  const launchSource = detectLaunchSource(instructions);
+  const programIds = [...new Set(instructions
     .map((instruction) => instruction.programId)
     .filter((id): id is string => typeof id === 'string'))].sort();
 
