@@ -42,6 +42,16 @@ interface ParsedTransaction {
   } | null;
 }
 
+export type MintSupplyStatus = 'positive' | 'zero' | 'unavailable';
+
+export function classifyMintSupply(response: { value?: { amount?: string; decimals?: number } } | null, expectedDecimals: number): MintSupplyStatus {
+  const amount = response?.value?.amount;
+  const decimals = response?.value?.decimals;
+  if (typeof amount !== 'string' || !/^\\d+$/.test(amount)
+    || !Number.isInteger(decimals) || decimals !== expectedDecimals) return 'unavailable';
+  try { return BigInt(amount) > 0n ? 'positive' : 'zero'; } catch { return 'unavailable'; }
+}
+
 export interface MintInitialization {
   mint: string;
   tokenProgramId: string;
@@ -196,17 +206,26 @@ export class SolanaMintDiscoveryIndexer {
         { encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 0 }
       ]);
       for (const mint of extractMintInitializations(transaction)) {
+        let supplyStatus: MintSupplyStatus = 'unavailable';
+        try {
+          const supply = await this.rpc.call<{ value?: { amount?: string; decimals?: number } }>(
+            'getTokenSupply', [mint.mint, { commitment: 'confirmed' }]
+          );
+          supplyStatus = classifyMintSupply(supply, mint.decimals);
+        } catch {
+          supplyStatus = 'unavailable';
+        }
         await this.pool.query(
           `INSERT INTO token_discoveries (
             mint, token_program_id, mint_authority, freeze_authority, decimals,
-            creator, signature, slot, block_time, launch_source, instruction_program_ids
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)
+            creator, signature, slot, block_time, launch_source, instruction_program_ids, supply_status
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12)
           ON CONFLICT (mint) DO NOTHING`,
           [
             mint.mint, mint.tokenProgramId, mint.mintAuthority, mint.freezeAuthority,
             mint.decimals, mint.creator, signature, notification.context.slot,
             transaction?.blockTime ? new Date(transaction.blockTime * 1000) : null,
-            mint.launchSource, JSON.stringify(mint.instructionProgramIds)
+            mint.launchSource, JSON.stringify(mint.instructionProgramIds), supplyStatus
           ]
         );
       }
