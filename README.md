@@ -65,6 +65,28 @@ No launch data is fabricated when the indexer is disabled or has not indexed any
 
 Free authenticated accounts can save indexed tokens to a private per-user watchlist. The API stores notification preferences, Expo push tokens, and in-app notification history. Subsequent risk changes can generate deduplicated alerts. Push delivery uses the free Expo Push Service. Configure `EXPO_PUBLIC_EAS_PROJECT_ID` in the mobile app's environment and use an EAS development or production build for remote push. Expo ticket acceptance is recorded as `submitted`, not as proof the device displayed the alert. Apply migration 005 to existing databases before using these endpoints.
 
+## Stage 5: production workers and reliability
+
+Apply migration 006 to existing databases before enabling Stage 5 workers. New Docker database volumes apply numbered migrations during initialization; for an existing volume, run:
+
+```sh
+psql "$DATABASE_URL" -f apps/api/migrations/006_production_workers.sql
+```
+
+The workers are opt-in and disabled by default. Set `PRODUCTION_WORKERS_ENABLED=true` and configure `SOLANA_RPC_HTTP_URL` to enable:
+
+- **Periodic risk reassessment:** revisits stale indexed launches in bounded batches, oldest/stalest first. Defaults are a five-minute worker interval, a 15-minute staleness threshold, and 25 launches per batch (maximum 100). Each token is isolated so one RPC failure does not stop the rest of the batch. Incomplete evidence remains unknown; it is never treated as safe.
+- **Notification retries:** checks queued Expo notifications every 30 seconds by default. Rows are claimed with `FOR UPDATE SKIP LOCKED`, retries use capped exponential backoff, and events are marked failed after eight attempts. Stale `DeviceNotRegistered` push tokens are removed. Expo ticket acceptance is recorded as `submitted`, not confirmed device delivery.
+
+Optional settings:
+
+- `REASSESS_INTERVAL_MS` — reassessment loop interval (default `300000`).
+- `RISK_STALE_AFTER_MS` — age after which an assessment is considered stale (default `900000`).
+- `REASSESS_BATCH_SIZE` — maximum launches per batch (default `25`, capped at `100`).
+- `NOTIFICATION_RETRY_INTERVAL_MS` — notification retry loop interval (default `30000`).
+
+Start with one worker-enabled API replica. Reassessment overlap protection is process-local; notification claiming is coordinated through PostgreSQL row locks. RPC pacing is also process-local, so multiple replicas still share the provider's external quota. This stage does not add historical launch backfill, external metrics/alerting, or proof of push delivery. `GET /health` checks PostgreSQL and returns HTTP 503 when the database is unavailable. Keep workers disabled until migration 006 is applied and the RPC endpoint is configured.
+
 ## Run the Expo app
 
 1. Install workspace dependencies from the repository root: `npm install`.
