@@ -13,7 +13,7 @@ const creator = 'Vote111111111111111111111111111111111111111';
 
 type ParsedTx = NonNullable<Parameters<typeof extractMintInitializations>[0]>;
 
-function transaction(programId: string, type = 'initializeMint'): ParsedTx {
+function transaction(programId: string, type = 'initializeMint', launchpad?: { programId: string; type: string }): ParsedTx {
   return {
     blockTime: 1_765_000_000,
     transaction: {
@@ -92,4 +92,37 @@ test('classifies mint supply only when raw amount and decimals validate', () => 
   assert.equal(classifyMintSupply({ value: { amount: 'not-a-number', decimals: 6 } }, 6), 'unavailable');
   assert.equal(classifyMintSupply({ value: { amount: '100', decimals: 9 } }, 6), 'unavailable');
   assert.equal(classifyMintSupply(null, 6), 'unavailable');
+});
+
+test('attributes supported launchpad only when its exact create instruction accompanies mint initialization', () => {
+  const raydium = transaction(SPL_TOKEN_PROGRAM_ID, 'initializeMint', {
+    programId: 'LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj', type: 'initializeV2'
+  });
+  assert.equal(extractMintInitializations(raydium)[0]?.launchSource, 'raydium_launchlab');
+
+  const meteora = transaction(TOKEN_2022_PROGRAM_ID, 'initializeMint2', {
+    programId: 'dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN', type: 'initializeVirtualPoolWithSplToken'
+  });
+  assert.equal(extractMintInitializations(meteora)[0]?.launchSource, 'meteora_dbc');
+
+  const moonshot = transaction(SPL_TOKEN_PROGRAM_ID, 'initializeMint', {
+    programId: 'MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagDL3qcqUQTrG', type: 'tokenMint'
+  });
+  assert.equal(extractMintInitializations(moonshot)[0]?.launchSource, 'moonshot');
+});
+
+test('leaves launch source unknown for unrecognized or ambiguous launch instructions', () => {
+  const unknown = transaction(SPL_TOKEN_PROGRAM_ID, 'initializeMint', {
+    programId: authority, type: 'create'
+  });
+  assert.equal(extractMintInitializations(unknown)[0]?.launchSource, 'unknown');
+
+  const ambiguous = transaction(SPL_TOKEN_PROGRAM_ID, 'initializeMint', {
+    programId: 'LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj', type: 'initializeV2'
+  });
+  ambiguous.transaction!.message!.instructions!.push({
+    programId: 'MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagDL3qcqUQTrG',
+    parsed: { type: 'tokenMint' }
+  });
+  assert.equal(extractMintInitializations(ambiguous)[0]?.launchSource, 'unknown');
 });
