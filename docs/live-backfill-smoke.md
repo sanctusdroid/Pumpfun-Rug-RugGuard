@@ -9,7 +9,12 @@ The manually triggered **Live Solana backfill smoke test** exercises the real si
 3. Keep the default Pump.fun program address, or supply another Solana program address with recent signature activity.
 4. Review the job result and download the `live-solana-backfill-validation` artifact.
 
-If the repository secret `SOLANA_RPC_HTTP_URL` is configured, the workflow uses it. Otherwise it falls back to Solana's public mainnet RPC, which may rate-limit or prune historical transaction data. A provider with reliable `getSignaturesForAddress` and `getTransaction` support is recommended.
+Configure these repository Actions secrets for QuickNode:
+
+- `SOLANA_RPC_HTTP_URL`: the QuickNode **Base URL** only, for example `https://your-endpoint.solana-mainnet.quiknode.pro/`.
+- `SOLANA_RPC_AUTH_TOKEN`: the separate QuickNode **Auth Token**. The client sends it in the `x-token` HTTP header.
+
+QuickNode also supports appending the token to the URL path, but this project uses the header method. Do not commit or print the token. If `SOLANA_RPC_HTTP_URL` is configured without an auth-token secret, the workflow will use the endpoint without authentication and may receive HTTP 401. If no URL secret is configured, the workflow falls back to Solana's public mainnet RPC, which may rate-limit or prune historical transaction data. A provider with reliable `getSignaturesForAddress` and `getTransaction` support is recommended.
 
 ## What it verifies
 
