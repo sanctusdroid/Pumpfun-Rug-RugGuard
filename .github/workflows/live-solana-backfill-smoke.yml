@@ -54,7 +54,7 @@ jobs:
         with:
           node-version: 24
       - name: Install dependencies
-        run: npm ci
+        run: npm install
       - name: Run live RPC backfill and restart validation
         run: npm --workspace apps/api run validate:backfill:live
       - name: Upload validation report
