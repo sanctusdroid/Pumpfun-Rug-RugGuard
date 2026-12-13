@@ -103,6 +103,7 @@ export class PumpLaunchIndexer {
   }
 
   async processBackfillSignature(signature: string, slot: number): Promise<void> {
+    while (this.inFlight.has(signature)) await new Promise((resolve) => setTimeout(resolve, 25));
     await this.processNotification({
       context: { slot },
       value: { signature, err: null, logs: [] }
@@ -115,7 +116,8 @@ export class PumpLaunchIndexer {
     this.inFlight.add(signature);
     try {
       const transaction = await this.getTransaction(signature);
-      if (!transaction || !transaction.meta || transaction.meta.err !== null) return;
+      if (!transaction || !transaction.meta) throw new Error('Transaction metadata is not available yet');
+      if (transaction.meta.err !== null) return;
       for (const event of findPumpCreateEvents(transaction.meta.logMessages, this.programId)) {
         await this.pool.query(
           `INSERT INTO launches (
