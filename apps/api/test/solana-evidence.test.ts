@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assessAndPersistLaunch, collectSolanaRiskFeatures, collectTradingDistributionEvidence, collectPumpSwapLiquidityEvidence, decodePumpSwapPool, SOLANA_TOKEN_PROGRAMS, type EvidenceRpc } from '../src/solana-evidence.js';
+import { assessAndPersistLaunch, collectSolanaRiskFeatures, collectTradingDistributionEvidence, collectPumpSwapLiquidityEvidence, decodePumpSwapPool, SolanaEvidenceRpc, SOLANA_TOKEN_PROGRAMS, type EvidenceRpc } from '../src/solana-evidence.js';
 
 const mint = 'Mint111111111111111111111111111111111111';
 const curveAddress = 'Curve1111111111111111111111111111111111';
@@ -414,4 +414,22 @@ test('includes validated PumpSwap pool swaps in the graduated-token trading samp
   assert.equal(result.healthy, true);
   assert.equal(result.sampleSize, 20);
   assert.deepEqual(result.venues, ['pump_bonding_curve', 'pumpswap_pool']);
+});
+
+
+test('sends QuickNode auth token through the x-token header when configured', async () => {
+  let capturedHeaders: Headers | undefined;
+  const rpc = new SolanaEvidenceRpc(
+    'https://example.solana-mainnet.quiknode.pro/',
+    async (_input, init) => {
+      capturedHeaders = new Headers(init?.headers);
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: 'getSlot', result: 123 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    },
+    { minIntervalMs: 0, maxRetries: 0, authToken: 'test-auth-token' }
+  );
+  assert.equal(await rpc.call<number>('getSlot', []), 123);
+  assert.equal(capturedHeaders?.get('x-token'), 'test-auth-token');
 });
