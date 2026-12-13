@@ -213,6 +213,7 @@ export class SolanaMintDiscoveryIndexer {
   }
 
   async processBackfillSignature(signature: string, slot: number): Promise<void> {
+    while (this.inFlight.has(signature)) await new Promise((resolve) => setTimeout(resolve, 25));
     await this.processNotification({
       context: { slot },
       value: { signature, err: null, logs: ['Program log: Instruction: InitializeMint'] }
@@ -229,6 +230,7 @@ export class SolanaMintDiscoveryIndexer {
         signature,
         { encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 0 }
       ]);
+      if (!transaction) throw new Error('Transaction is not available yet');
       for (const mint of extractMintInitializations(transaction)) {
         let supplyStatus: MintSupplyStatus = 'unavailable';
         try {
