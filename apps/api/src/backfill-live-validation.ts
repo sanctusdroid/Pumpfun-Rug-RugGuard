@@ -198,11 +198,19 @@ try {
     source: 'live_smoke',
     address: effectiveAddress,
     process: async (signature: string, slot: number) => {
-      const transaction = await rpc.call<unknown>('getTransaction', [
-        signature,
-        { encoding: 'json', commitment, maxSupportedTransactionVersion: 0 }
-      ]);
-      if (!transaction) throw new Error(`RPC could not retrieve transaction ${signature}`);
+      let transaction: unknown = null;
+      // Providers can transiently return null even after a successful preflight
+      // read. Retry the same signature without advancing the durable cursor.
+      for (let attempt = 0; attempt < 4 && !transaction; attempt += 1) {
+        transaction = await rpc.call<unknown>('getTransaction', [
+          signature,
+          { encoding: 'json', commitment, maxSupportedTransactionVersion: 0 }
+        ]);
+        if (!transaction && attempt < 3) {
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+        }
+      }
+      if (!transaction) throw new Error(`RPC could not retrieve transaction ${signature} after 4 attempts`);
       await pool.query(
         `INSERT INTO backfill_smoke_processed (signature, slot, transaction_available)
          VALUES ($1, $2, TRUE) ON CONFLICT (signature) DO NOTHING`,
