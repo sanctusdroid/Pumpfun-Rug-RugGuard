@@ -20,7 +20,7 @@ if (!['localhost', '127.0.0.1', '::1', 'postgres'].includes(databaseHost)) {
 
 const pool = new Pool({ connectionString: databaseUrl, max: 2, connectionTimeoutMillis: 5_000 });
 const rpc = new SolanaEvidenceRpc(rpcUrl);
-const commitment = process.env.SOLANA_COMMITMENT === 'finalized' ? 'finalized' : 'confirmed';
+const commitment: 'confirmed' | 'finalized' = process.env.SOLANA_COMMITMENT === 'finalized' ? 'finalized' : 'confirmed';
 
 async function checkpoint() {
   const result = await pool.query<{
