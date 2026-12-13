@@ -212,6 +212,13 @@ export class SolanaMintDiscoveryIndexer {
     }, delay);
   }
 
+  async processBackfillSignature(signature: string, slot: number): Promise<void> {
+    await this.processNotification({
+      context: { slot },
+      value: { signature, err: null, logs: ['Program log: Instruction: InitializeMint'] }
+    });
+  }
+
   private async processNotification(notification: LogsNotification): Promise<void> {
     const signature = notification.value.signature;
     if (!notification.value.logs?.some((line) => /Instruction: InitializeMint2?\b/.test(line))) return;
