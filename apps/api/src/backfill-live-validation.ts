@@ -103,11 +103,15 @@ try {
     throw new Error('RPC returned an invalid checkpoint anchor');
   }
 
+  const targetHead = signatures[0];
+  if (!targetHead || typeof targetHead.signature !== 'string' || !Number.isSafeInteger(targetHead.slot)) {
+    throw new Error('RPC returned an invalid current-head signature');
+  }
   await pool.query(
     `INSERT INTO solana_backfill_checkpoints
-       (source, address, last_signature, last_slot, status)
-     VALUES ('live_smoke', $1, $2, $3, 'caught_up')`,
-    [address, anchor.signature, anchor.slot]
+       (source, address, last_signature, last_slot, target_signature, target_slot, status)
+     VALUES ('live_smoke', $1, $2, $3, $4, $5, 'running')`,
+    [address, anchor.signature, anchor.slot, targetHead.signature, targetHead.slot]
   );
 
   const source = {
