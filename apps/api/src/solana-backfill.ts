@@ -67,7 +67,8 @@ export class SolanaSignatureBackfill {
   }
 
   async runOnce(): Promise<void> {
-    if (this.stopped || this.active) return;
+    if (this.stopped) return;
+    if (this.active) { await this.active; return; }
     const task = this.processSources();
     this.active = task;
     try {
