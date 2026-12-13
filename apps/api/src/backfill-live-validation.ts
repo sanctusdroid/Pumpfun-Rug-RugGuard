@@ -66,6 +66,49 @@ try {
     );
   `);
 
+  // Probe the endpoint directly before using the shared RPC wrapper. This
+  // distinguishes provider/auth/HTTP failures from response parsing issues.
+  const endpointHost = new URL(rpcUrl).hostname;
+  const diagnosticResponse = await fetch(rpcUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 'backfill-smoke-diagnostic',
+      method: 'getSignaturesForAddress',
+      params: [address, { limit: 20, commitment }]
+    }),
+    signal: AbortSignal.timeout(10_000)
+  });
+  const diagnosticText = await diagnosticResponse.text();
+  let diagnosticPayload: {
+    result?: unknown;
+    error?: { code?: number; message?: string };
+  };
+  try {
+    diagnosticPayload = JSON.parse(diagnosticText) as typeof diagnosticPayload;
+  } catch {
+    throw new Error(
+      `RPC diagnostic failed: host=${endpointHost}, HTTP ${diagnosticResponse.status}, content-type=${diagnosticResponse.headers.get('content-type') ?? 'unknown'}, response was not JSON`
+    );
+  }
+  const diagnosticResultCount = Array.isArray(diagnosticPayload.result)
+    ? diagnosticPayload.result.length : null;
+  const diagnostic = {
+    host: endpointHost,
+    httpStatus: diagnosticResponse.status,
+    jsonRpcErrorCode: diagnosticPayload.error?.code ?? null,
+    jsonRpcErrorMessage: diagnosticPayload.error?.message ?? null,
+    resultType: Array.isArray(diagnosticPayload.result) ? 'array' : typeof diagnosticPayload.result,
+    resultCount: diagnosticResultCount
+  };
+  process.stdout.write(`RPC endpoint diagnostic: ${JSON.stringify(diagnostic)}\\n`);
+  if (!diagnosticResponse.ok || diagnosticPayload.error || !Array.isArray(diagnosticPayload.result)) {
+    throw new Error(
+      `RPC endpoint diagnostic failed: host=${endpointHost}, HTTP ${diagnosticResponse.status}, JSON-RPC error ${diagnosticPayload.error?.code ?? 'none'}: ${diagnosticPayload.error?.message ?? 'none'}`
+    );
+  }
+
   // A program's own address is not guaranteed to have a useful signature
   // history on every provider. Probe the same source families used by the
   // production backfill worker and choose one with a real, retrievable window.
