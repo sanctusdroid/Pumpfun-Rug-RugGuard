@@ -118,9 +118,10 @@ try {
   // production backfill worker and choose one with a real, retrievable window.
   const tokenProgram = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
   const token2022Program = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+  const systemProgram = '11111111111111111111111111111111';
   const defaultPumpProgram = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P';
   const addressesToProbe = address === defaultPumpProgram
-    ? [address, tokenProgram, token2022Program]
+    ? [address, tokenProgram, token2022Program, systemProgram]
     : [address];
   const probeResults: Array<{ address: string; signatureCount: number; retrievable: number }> = [];
   let selectedAddress: string | null = null;
