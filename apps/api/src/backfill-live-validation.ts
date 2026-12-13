@@ -1,3 +1,4 @@
+// Live validation uses isolated Postgres and authenticated provider RPC when configured.
 import { writeFile } from 'node:fs/promises';
 import pg from 'pg';
 import { SolanaEvidenceRpc } from './solana-evidence.js';
