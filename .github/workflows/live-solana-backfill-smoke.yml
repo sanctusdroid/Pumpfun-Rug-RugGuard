@@ -42,6 +42,7 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/rugguard_backfill_smoke
       SOLANA_RPC_HTTP_URL: ${{ secrets.SOLANA_RPC_HTTP_URL || 'https://api.mainnet-beta.solana.com' }}
+      SOLANA_RPC_AUTH_TOKEN: ${{ secrets.SOLANA_RPC_AUTH_TOKEN }}
       SOLANA_BACKFILL_SMOKE_ADDRESS: ${{ inputs.address || '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P' }}
       SOLANA_COMMITMENT: confirmed
       SOLANA_RPC_MIN_INTERVAL_MS: '400'
