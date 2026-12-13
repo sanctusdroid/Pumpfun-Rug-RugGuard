@@ -212,16 +212,28 @@ export class SolanaMintDiscoveryIndexer {
     }, delay);
   }
 
-  private async processNotification(notification: LogsNotification): Promise<void> {
+  async processBackfillSignature(signature: string, slot: number): Promise<void> {
+    await this.processNotification({
+      context: { slot },
+      value: { signature, err: null, logs: ['Program log: Instruction: InitializeMint'] }
+    }, true);
+  }
+
+  private async processNotification(notification: LogsNotification, replay = false): Promise<void> {
     const signature = notification.value.signature;
     if (!notification.value.logs?.some((line) => /Instruction: InitializeMint2?\b/.test(line))) return;
-    if (this.inFlight.has(signature)) return;
+    if (this.inFlight.has(signature)) {
+      if (!replay) return;
+      while (this.inFlight.has(signature)) await new Promise((resolve) => setTimeout(resolve, 25));
+      return this.processNotification(notification, true);
+    }
     this.inFlight.add(signature);
     try {
       const transaction = await this.rpc.call<ParsedTransaction>('getTransaction', [
         signature,
         { encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 0 }
       ]);
+      if (!transaction) throw new Error('Transaction is not available yet');
       for (const mint of extractMintInitializations(transaction)) {
         let supplyStatus: MintSupplyStatus = 'unavailable';
         try {

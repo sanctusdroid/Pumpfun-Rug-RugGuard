@@ -102,13 +102,25 @@ export class PumpLaunchIndexer {
     }, delay);
   }
 
-  private async processNotification(notification: LogsNotification): Promise<void> {
+  async processBackfillSignature(signature: string, slot: number): Promise<void> {
+    await this.processNotification({
+      context: { slot },
+      value: { signature, err: null, logs: [] }
+    }, true);
+  }
+
+  private async processNotification(notification: LogsNotification, replay = false): Promise<void> {
     const signature = notification.value.signature;
-    if (this.inFlight.has(signature)) return;
+    if (this.inFlight.has(signature)) {
+      if (!replay) return;
+      while (this.inFlight.has(signature)) await new Promise((resolve) => setTimeout(resolve, 25));
+      return this.processNotification(notification, true);
+    }
     this.inFlight.add(signature);
     try {
       const transaction = await this.getTransaction(signature);
-      if (!transaction || !transaction.meta || transaction.meta.err !== null) return;
+      if (!transaction || !transaction.meta) throw new Error('Transaction metadata is not available yet');
+      if (transaction.meta.err !== null) return;
       for (const event of findPumpCreateEvents(transaction.meta.logMessages, this.programId)) {
         await this.pool.query(
           `INSERT INTO launches (
