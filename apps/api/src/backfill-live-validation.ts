@@ -72,7 +72,33 @@ try {
   if (!Array.isArray(signatures) || signatures.length < 5) {
     throw new Error('RPC returned fewer than five recent signatures; cannot create a meaningful restart test');
   }
-  const anchor = signatures[Math.floor(signatures.length / 2)];
+
+  // Public RPCs can return signatures whose transaction bodies are no longer
+  // available. Build a recent contiguous window whose successful transactions
+  // can actually be fetched before choosing the checkpoint boundary.
+  const replayWindow: BackfillSignature[] = [];
+  let retrievableTransactions = 0;
+  for (const signature of signatures) {
+    if (!signature || typeof signature.signature !== 'string' || !Number.isSafeInteger(signature.slot)) break;
+    replayWindow.push(signature);
+    if (signature.err !== null) continue;
+    const transaction = await rpc.call<unknown>('getTransaction', [
+      signature.signature,
+      { encoding: 'json', commitment, maxSupportedTransactionVersion: 0 }
+    ]);
+    if (!transaction) {
+      replayWindow.pop();
+      break;
+    }
+    retrievableTransactions += 1;
+    if (retrievableTransactions >= 3) break;
+  }
+  if (retrievableTransactions < 3 || replayWindow.length < 3) {
+    throw new Error(
+      'RPC could not provide three retrievable recent transactions in sequence; configure a provider with reliable historical transaction access'
+    );
+  }
+  const anchor = replayWindow[replayWindow.length - 1];
   if (!anchor || typeof anchor.signature !== 'string' || !Number.isSafeInteger(anchor.slot)) {
     throw new Error('RPC returned an invalid checkpoint anchor');
   }
@@ -100,7 +126,7 @@ try {
       );
     }
   };
-  const config = { intervalMs: 60_000, batchSize: 2, commitment };
+  const config = { intervalMs: 60_000, batchSize: 1, commitment };
   const firstWorker = new SolanaSignatureBackfill(pool, [source], rpc, config);
 
   firstWorker.start();
@@ -120,7 +146,7 @@ try {
   await restartedWorker.runOnce();
 
   let current = await checkpoint();
-  for (let attempt = 0; attempt < 12 && current?.status === 'running'; attempt += 1) {
+  for (let attempt = 0; attempt < 30 && current?.status === 'running'; attempt += 1) {
     await restartedWorker.runOnce();
     current = await checkpoint();
   }
@@ -140,7 +166,7 @@ try {
     network: 'Solana mainnet RPC',
     address,
     commitment,
-    initialSignaturesObserved: signatures.length,
+    initialSignaturesObserved: signatures.length,\n    replayWindowSignatures: replayWindow.length,\n    preflightTransactionsAvailable: retrievableTransactions,
     checkpointAnchorSlot: anchor.slot,
     processedBeforeRestart: firstPageProcessed,
     processedAfterRestart: totalProcessed,
