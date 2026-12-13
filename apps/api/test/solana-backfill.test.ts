@@ -116,29 +116,36 @@ test('backfill establishes a baseline, replays a bounded outage oldest-first, an
       return [] as T;
     }
   };
-  const worker = new SolanaSignatureBackfill(
-    db.pool,
-    [{ source: 'pump_fun', address: 'pump-program', process: async (signature) => { recovered.push(signature); } }],
-    rpc,
-    { intervalMs: 60_000, batchSize: 2, commitment: 'confirmed' }
-  );
+  const sources = [{
+    source: 'pump_fun',
+    address: 'pump-program',
+    process: async (signature: string) => { recovered.push(signature); }
+  }];
+  const config = { intervalMs: 60_000, batchSize: 2, commitment: 'confirmed' as const };
+  const firstWorker = new SolanaSignatureBackfill(db.pool, sources, rpc, config);
 
-  worker.start();
-  await worker.runOnce();
+  firstWorker.start();
+  await firstWorker.runOnce();
   assert.equal(db.state?.last_signature, 'anchor');
 
   head = { signature: 'new-head', slot: 104, err: null };
-  await worker.runOnce();
+  await firstWorker.runOnce();
   assert.deepEqual(recovered, ['middle', 'newest']);
   assert.equal(db.state?.before_signature, 'middle');
   assert.equal(db.state?.status, 'running');
 
-  await worker.runOnce();
+  // Simulate a process restart: the next worker has no in-memory state and
+  // must resume solely from the persisted PostgreSQL checkpoint.
+  await firstWorker.stop();
+  const restartedWorker = new SolanaSignatureBackfill(db.pool, sources, rpc, config);
+  restartedWorker.start();
+  await restartedWorker.runOnce();
+
   assert.equal(db.state?.last_signature, 'new-head');
   assert.equal(db.state?.target_signature, null);
   assert.equal(db.state?.before_signature, null);
   assert.equal(db.state?.status, 'caught_up');
-  await worker.stop();
+  await restartedWorker.stop();
 });
 
 test('failed transactions are skipped while a page can still advance', async () => {
