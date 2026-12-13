@@ -71,11 +71,12 @@ export interface EvidenceRpc {
 export class SolanaEvidenceRpc implements EvidenceRpc {
   private readonly minIntervalMs: number;
   private readonly maxRetries: number;
+  private readonly authToken: string | undefined;
 
   constructor(
     private readonly endpoint: string,
     private readonly fetcher: typeof fetch = fetch,
-    options: { minIntervalMs?: number; maxRetries?: number } = {}
+    options: { minIntervalMs?: number; maxRetries?: number; authToken?: string } = {}
   ) {
     const configuredInterval = Number(process.env.SOLANA_RPC_MIN_INTERVAL_MS ?? 200);
     const configuredRetries = Number(process.env.SOLANA_RPC_MAX_RETRIES ?? 2);
@@ -83,6 +84,7 @@ export class SolanaEvidenceRpc implements EvidenceRpc {
       ?? (Number.isFinite(configuredInterval) && configuredInterval >= 0 ? Math.min(configuredInterval, 5_000) : 200);
     this.maxRetries = options.maxRetries
       ?? (Number.isInteger(configuredRetries) && configuredRetries >= 0 ? Math.min(configuredRetries, 5) : 2);
+    this.authToken = options.authToken ?? process.env.SOLANA_RPC_AUTH_TOKEN;
   }
 
   async call<T>(method: string, params: unknown[]): Promise<T | null> {
@@ -90,7 +92,10 @@ export class SolanaEvidenceRpc implements EvidenceRpc {
       try {
         const response = await scheduledRpcFetch(this.endpoint, this.fetcher, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: {
+            'content-type': 'application/json',
+            ...(this.authToken ? { 'x-token': this.authToken } : {})
+          },
           body: JSON.stringify({ jsonrpc: '2.0', id: method, method, params }),
           signal: AbortSignal.timeout(8_000)
         }, this.minIntervalMs);
