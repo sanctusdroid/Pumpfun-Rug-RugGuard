@@ -71,7 +71,10 @@ try {
   const endpointHost = new URL(rpcUrl).hostname;
   const diagnosticResponse = await fetch(rpcUrl, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(process.env.SOLANA_RPC_AUTH_TOKEN ? { 'x-token': process.env.SOLANA_RPC_AUTH_TOKEN } : {})
+    },
     body: JSON.stringify({
       jsonrpc: '2.0',
       id: 'backfill-smoke-diagnostic',
