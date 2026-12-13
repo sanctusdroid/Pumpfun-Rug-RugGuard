@@ -103,16 +103,19 @@ export class PumpLaunchIndexer {
   }
 
   async processBackfillSignature(signature: string, slot: number): Promise<void> {
-    while (this.inFlight.has(signature)) await new Promise((resolve) => setTimeout(resolve, 25));
     await this.processNotification({
       context: { slot },
       value: { signature, err: null, logs: [] }
-    });
+    }, true);
   }
 
-  private async processNotification(notification: LogsNotification): Promise<void> {
+  private async processNotification(notification: LogsNotification, replay = false): Promise<void> {
     const signature = notification.value.signature;
-    if (this.inFlight.has(signature)) return;
+    if (this.inFlight.has(signature)) {
+      if (!replay) return;
+      while (this.inFlight.has(signature)) await new Promise((resolve) => setTimeout(resolve, 25));
+      return this.processNotification(notification, true);
+    }
     this.inFlight.add(signature);
     try {
       const transaction = await this.getTransaction(signature);
