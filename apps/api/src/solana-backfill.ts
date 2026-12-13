@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { SolanaEvidenceRpc } from './solana-evidence.js';
+import { SolanaEvidenceRpc, type EvidenceRpc } from './solana-evidence.js';
 
 export interface BackfillSignature {
   signature: string;
@@ -40,15 +40,15 @@ export class SolanaSignatureBackfill {
   private timer: ReturnType<typeof setInterval> | null = null;
   private stopped = true;
   private active: Promise<void> | null = null;
-  private readonly rpc: SolanaEvidenceRpc;
+  private readonly rpc: EvidenceRpc;
 
   constructor(
     private readonly pool: Pool,
     private readonly sources: BackfillSource[],
-    httpUrl: string,
+    rpc: EvidenceRpc,
     private readonly config: WorkerConfig
   ) {
-    this.rpc = new SolanaEvidenceRpc(httpUrl);
+    this.rpc = rpc;
   }
 
   start(): void {
@@ -120,6 +120,19 @@ export class SolanaSignatureBackfill {
 
     if (checkpoint.address !== source.address) {
       throw new Error(`Backfill source address changed for ${source.source}; manual checkpoint review required`);
+    }
+
+    if (!checkpoint.last_signature) {
+      const head = await this.fetchSignatures(source.address, { limit: 1 });
+      const newest = head[0];
+      if (!newest) return;
+      await this.pool.query(
+        `UPDATE solana_backfill_checkpoints
+         SET last_signature = $2, last_slot = $3, status = 'caught_up',
+             last_error = NULL, updated_at = NOW() WHERE source = $1`,
+        [source.source, newest.signature, newest.slot]
+      );
+      return;
     }
 
     if (!checkpoint.target_signature) {
@@ -223,7 +236,7 @@ export function createSolanaBackfillFromEnv(
     const parsed = Number(value);
     return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, maximum) : fallback;
   };
-  return new SolanaSignatureBackfill(pool, sources, httpUrl, {
+  return new SolanaSignatureBackfill(pool, sources, new SolanaEvidenceRpc(httpUrl), {
     intervalMs: positive(process.env.SOLANA_BACKFILL_INTERVAL_MS, 15_000, 300_000),
     batchSize: positive(process.env.SOLANA_BACKFILL_BATCH_SIZE, 25, 100),
     commitment: process.env.SOLANA_COMMITMENT === 'finalized' ? 'finalized' : 'confirmed'
