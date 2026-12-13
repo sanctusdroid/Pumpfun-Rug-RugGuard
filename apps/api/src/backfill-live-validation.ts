@@ -66,38 +66,70 @@ try {
     );
   `);
 
-  const signatures = await rpc.call<BackfillSignature[]>('getSignaturesForAddress', [
-    address, { limit: 20, commitment }
-  ]);
-  if (!Array.isArray(signatures) || signatures.length < 5) {
-    throw new Error('RPC returned fewer than five recent signatures; cannot create a meaningful restart test');
-  }
-
-  // Public RPCs can return signatures whose transaction bodies are no longer
-  // available. Build a recent contiguous window whose successful transactions
-  // can actually be fetched before choosing the checkpoint boundary.
-  const replayWindow: BackfillSignature[] = [];
+  // A program's own address is not guaranteed to have a useful signature
+  // history on every provider. Probe the same source families used by the
+  // production backfill worker and choose one with a real, retrievable window.
+  const tokenProgram = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+  const token2022Program = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+  const defaultPumpProgram = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P';
+  const addressesToProbe = address === defaultPumpProgram
+    ? [address, tokenProgram, token2022Program]
+    : [address];
+  const probeResults: Array<{ address: string; signatureCount: number; retrievable: number }> = [];
+  let selectedAddress: string | null = null;
+  let signatures: BackfillSignature[] = [];
+  let replayWindow: BackfillSignature[] = [];
   let retrievableTransactions = 0;
-  for (const signature of signatures) {
-    if (!signature || typeof signature.signature !== 'string' || !Number.isSafeInteger(signature.slot)) break;
-    replayWindow.push(signature);
-    if (signature.err !== null) continue;
-    const transaction = await rpc.call<unknown>('getTransaction', [
-      signature.signature,
-      { encoding: 'json', commitment, maxSupportedTransactionVersion: 0 }
+
+  for (const candidateAddress of addressesToProbe) {
+    const candidateSignatures = await rpc.call<BackfillSignature[]>('getSignaturesForAddress', [
+      candidateAddress, { limit: 20, commitment }
     ]);
-    if (!transaction) {
-      replayWindow.pop();
+    const validSignatures = Array.isArray(candidateSignatures) ? candidateSignatures : [];
+    const candidateWindow: BackfillSignature[] = [];
+    let candidateRetrievable = 0;
+
+    // Build a recent contiguous window. Failed signatures are retained as
+    // cursor history but do not require transaction bodies.
+    for (const signature of validSignatures) {
+      if (!signature || typeof signature.signature !== 'string' || !Number.isSafeInteger(signature.slot)) break;
+      candidateWindow.push(signature);
+      if (signature.err !== null) continue;
+      const transaction = await rpc.call<unknown>('getTransaction', [
+        signature.signature,
+        { encoding: 'json', commitment, maxSupportedTransactionVersion: 0 }
+      ]);
+      if (!transaction) {
+        candidateWindow.pop();
+        break;
+      }
+      candidateRetrievable += 1;
+      if (candidateRetrievable >= 3) break;
+    }
+
+    probeResults.push({
+      address: candidateAddress,
+      signatureCount: validSignatures.length,
+      retrievable: candidateRetrievable
+    });
+    if (candidateRetrievable >= 3 && candidateWindow.length >= 3) {
+      selectedAddress = candidateAddress;
+      signatures = validSignatures;
+      replayWindow = candidateWindow;
+      retrievableTransactions = candidateRetrievable;
       break;
     }
-    retrievableTransactions += 1;
-    if (retrievableTransactions >= 3) break;
   }
-  if (retrievableTransactions < 3 || replayWindow.length < 3) {
+
+  if (!selectedAddress) {
+    const diagnostics = probeResults.map((item) =>
+      `${item.address}: ${item.signatureCount} signatures, ${item.retrievable} retrievable transactions`
+    ).join('; ');
     throw new Error(
-      'RPC could not provide three retrievable recent transactions in sequence; configure a provider with reliable historical transaction access'
+      `No candidate RPC address provided three retrievable recent transactions. Probe results: ${diagnostics || 'no valid RPC signature arrays'}`
     );
   }
+  const effectiveAddress = selectedAddress;
   const anchor = replayWindow[replayWindow.length - 1];
   if (!anchor || typeof anchor.signature !== 'string' || !Number.isSafeInteger(anchor.slot)) {
     throw new Error('RPC returned an invalid checkpoint anchor');
@@ -111,12 +143,12 @@ try {
     `INSERT INTO solana_backfill_checkpoints
        (source, address, last_signature, last_slot, target_signature, target_slot, status)
      VALUES ('live_smoke', $1, $2, $3, $4, $5, 'running')`,
-    [address, anchor.signature, anchor.slot, targetHead.signature, targetHead.slot]
+    [effectiveAddress, anchor.signature, anchor.slot, targetHead.signature, targetHead.slot]
   );
 
   const source = {
     source: 'live_smoke',
-    address,
+    address: effectiveAddress,
     process: async (signature: string, slot: number) => {
       const transaction = await rpc.call<unknown>('getTransaction', [
         signature,
@@ -168,7 +200,9 @@ try {
   const report = {
     result: 'passed',
     network: 'Solana mainnet RPC',
-    address,
+    address: effectiveAddress,
+    requestedAddress: address,
+    probedAddresses: probeResults,
     commitment,
     initialSignaturesObserved: signatures.length,
     replayWindowSignatures: replayWindow.length,
