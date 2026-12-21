@@ -41,7 +41,7 @@ jobs:
       - name: Install dependencies
         run: npm install
       - name: Replay a recent Pump.fun launch through the production ingestion path
-        run: npm --workspace apps/api exec tsx -- src/live-ingestion-validation.ts
+        run: npm --workspace apps/api run validate:ingestion:live
       - name: Upload live ingestion report
         if: always()
         uses: actions/upload-artifact@v4
