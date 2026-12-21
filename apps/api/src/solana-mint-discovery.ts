@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { SolanaEvidenceRpc } from './solana-evidence.js';
 import { findVerifiedNonPumpPool } from './solana-venue-evidence.js';
+import { resolveSolanaWebSocketUrl } from './solana-endpoints.js';
 
 export const SPL_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 export const TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
@@ -287,9 +288,7 @@ export class SolanaMintDiscoveryIndexer {
 export function createMintDiscoveryIndexerFromEnv(pool: Pool): SolanaMintDiscoveryIndexer | null {
   if (process.env.MINT_DISCOVERY_ENABLED !== 'true') return null;
   const httpUrl = process.env.SOLANA_RPC_HTTP_URL;
-  const wsUrl = process.env.SOLANA_RPC_WS_URL;
-  if (!httpUrl || !wsUrl) {
-    throw new Error('SOLANA_RPC_HTTP_URL and SOLANA_RPC_WS_URL are required when MINT_DISCOVERY_ENABLED=true');
-  }
+  if (!httpUrl) throw new Error('SOLANA_RPC_HTTP_URL is required when MINT_DISCOVERY_ENABLED=true');
+  const wsUrl = resolveSolanaWebSocketUrl(httpUrl, process.env.SOLANA_RPC_WS_URL, process.env.SOLANA_RPC_AUTH_TOKEN);
   return new SolanaMintDiscoveryIndexer(pool, httpUrl, wsUrl);
 }
