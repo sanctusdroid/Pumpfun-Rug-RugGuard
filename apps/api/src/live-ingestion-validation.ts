@@ -30,7 +30,7 @@ const report: Record<string, unknown> = {
 };
 
 try {
-  const migrationDirectory = resolve(process.cwd(), 'apps/api/migrations');
+  const migrationDirectory = resolve(process.cwd(), 'migrations');
   const migrations = (await readdir(migrationDirectory)).filter((name) => name.endsWith('.sql')).sort();
   for (const migration of migrations) {
     await pool.query(await readFile(resolve(migrationDirectory, migration), 'utf8'));
