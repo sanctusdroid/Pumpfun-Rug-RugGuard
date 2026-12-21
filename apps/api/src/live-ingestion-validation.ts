@@ -64,7 +64,7 @@ try {
     report.transactionCandidatesChecked = Number(report.transactionCandidatesChecked) + 1;
     if (!transaction?.meta || transaction.meta.err !== null) continue;
     const logs = transaction.meta.logMessages ?? [];
-    if (!logs.some((line) => /Program log: Instruction: Create(?:V2)?\b/.test(line))) continue;
+    if (!logs.some((line) => /Instruction: Create(?:V2)?\b/.test(line))) continue;
 
     await indexer.processBackfillSignature(record.signature, record.slot);
     const stored = await pool.query<{ mint: string }>(
