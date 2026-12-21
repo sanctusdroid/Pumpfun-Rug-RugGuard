@@ -64,7 +64,7 @@ try {
     report.transactionCandidatesChecked = Number(report.transactionCandidatesChecked) + 1;
     if (!transaction?.meta || transaction.meta.err !== null) continue;
     const logs = transaction.meta.logMessages ?? [];
-    if (!logs.some((line) => /Program log: Instruction: Create(?:V2)?\\b/.test(line))) continue;
+    if (!logs.some((line) => /Program log: Instruction: Create(?:V2)?\b/.test(line))) continue;
 
     await indexer.processBackfillSignature(record.signature, record.slot);
     const stored = await pool.query<{ mint: string }>(
@@ -98,7 +98,7 @@ try {
   report.apiStatus = response.statusCode;
   await app.close();
   await writeFile(reportPath, JSON.stringify(report, null, 2));
-  process.stdout.write(`${JSON.stringify(report)}\\n`);
+  process.stdout.write(`${JSON.stringify(report)}\n`);
 } catch (error) {
   report.error = error instanceof Error ? error.message : 'Unknown live ingestion validation error';
   await writeFile(reportPath, JSON.stringify(report, null, 2)).catch(() => undefined);
