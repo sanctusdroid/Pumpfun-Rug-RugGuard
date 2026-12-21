@@ -1,6 +1,7 @@
 import { findPumpCreateEvents, PUMP_PROGRAM_ID } from './pump-event.js';
 import type { Pool } from 'pg';
 import { assessAndPersistLaunch, SolanaEvidenceRpc } from './solana-evidence.js';
+import { resolveSolanaWebSocketUrl } from './solana-endpoints.js';
 
 interface IndexerConfig {
   httpUrl: string;
@@ -169,8 +170,8 @@ export class PumpLaunchIndexer {
 export function createIndexerFromEnv(pool: Pool): PumpLaunchIndexer | null {
   if (process.env.INDEXER_ENABLED !== 'true') return null;
   const httpUrl = process.env.SOLANA_RPC_HTTP_URL;
-  const wsUrl = process.env.SOLANA_RPC_WS_URL;
-  if (!httpUrl || !wsUrl) throw new Error('SOLANA_RPC_HTTP_URL and SOLANA_RPC_WS_URL are required when INDEXER_ENABLED=true');
+  if (!httpUrl) throw new Error('SOLANA_RPC_HTTP_URL is required when INDEXER_ENABLED=true');
+  const wsUrl = resolveSolanaWebSocketUrl(httpUrl, process.env.SOLANA_RPC_WS_URL, process.env.SOLANA_RPC_AUTH_TOKEN);
   const commitment = process.env.SOLANA_COMMITMENT === 'finalized' ? 'finalized' : 'confirmed';
   return new PumpLaunchIndexer(pool, {
     httpUrl, wsUrl, programId: process.env.PUMP_PROGRAM_ID || PUMP_PROGRAM_ID, commitment
