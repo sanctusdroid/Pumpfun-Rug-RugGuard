@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import pg from 'pg';
 import { SolanaEvidenceRpc } from './solana-evidence.js';
 import { SolanaSignatureBackfill, type BackfillSignature } from './solana-backfill.js';
+import { retryRpcResult } from './solana-rpc-retry.js';
 
 const { Pool } = pg;
 const rpcUrl = process.env.SOLANA_RPC_HTTP_URL;
@@ -41,6 +42,17 @@ async function processedCount(): Promise<number> {
     "SELECT COUNT(*)::text AS count FROM backfill_smoke_processed"
   );
   return Number(result.rows[0]?.count ?? 0);
+}
+
+async function retryGetTransaction(
+  rpc: SolanaEvidenceRpc,
+  signature: string,
+  commitment: 'confirmed' | 'finalized'
+): Promise<unknown | null> {
+  return retryRpcResult(() => rpc.call<unknown>('getTransaction', [
+      signature,
+      { encoding: 'json', commitment, maxSupportedTransactionVersion: 0 }
+    ]));
 }
 
 try {
@@ -137,20 +149,16 @@ try {
     const candidateWindow: BackfillSignature[] = [];
     let candidateRetrievable = 0;
 
-    // Build a recent contiguous window. Failed signatures are retained as
-    // cursor history but do not require transaction bodies.
+    // Build a recent window of successfully retrievable transactions. Failed
+    // signatures are retained as cursor history but do not require bodies.
     for (const signature of validSignatures) {
       if (!signature || typeof signature.signature !== 'string' || !Number.isSafeInteger(signature.slot)) break;
-      candidateWindow.push(signature);
       if (signature.err !== null) continue;
-      const transaction = await rpc.call<unknown>('getTransaction', [
-        signature.signature,
-        { encoding: 'json', commitment, maxSupportedTransactionVersion: 0 }
-      ]);
+      const transaction = await retryGetTransaction(rpc, signature.signature, commitment);
       if (!transaction) {
-        candidateWindow.pop();
-        break;
+        continue;
       }
+      candidateWindow.push(signature);
       candidateRetrievable += 1;
       if (candidateRetrievable >= 3) break;
     }
@@ -183,7 +191,7 @@ try {
     throw new Error('RPC returned an invalid checkpoint anchor');
   }
 
-  const targetHead = signatures[0];
+  const targetHead = replayWindow[0];
   if (!targetHead || typeof targetHead.signature !== 'string' || !Number.isSafeInteger(targetHead.slot)) {
     throw new Error('RPC returned an invalid current-head signature');
   }
@@ -198,19 +206,12 @@ try {
     source: 'live_smoke',
     address: effectiveAddress,
     process: async (signature: string, slot: number) => {
-      let transaction: unknown = null;
       // Providers can transiently return null even after a successful preflight
       // read. Retry the same signature without advancing the durable cursor.
-      for (let attempt = 0; attempt < 4 && !transaction; attempt += 1) {
-        transaction = await rpc.call<unknown>('getTransaction', [
-          signature,
-          { encoding: 'json', commitment, maxSupportedTransactionVersion: 0 }
-        ]);
-        if (!transaction && attempt < 3) {
-          await new Promise((resolve) => setTimeout(resolve, 1_000));
-        }
+      const transaction = await retryGetTransaction(rpc, signature, commitment);
+      if (!transaction) {
+        throw new Error(`RPC could not retrieve transaction ${signature} after bounded retries`);
       }
-      if (!transaction) throw new Error(`RPC could not retrieve transaction ${signature} after 4 attempts`);
       await pool.query(
         `INSERT INTO backfill_smoke_processed (signature, slot, transaction_available)
          VALUES ($1, $2, TRUE) ON CONFLICT (signature) DO NOTHING`,
