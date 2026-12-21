@@ -1,6 +1,16 @@
 name: Live Solana launch ingestion smoke test
 
 on:
+  push:
+    branches:
+      - fix/live-solana-ingestion-config
+    paths:
+      - '.github/workflows/live-solana-ingestion.yml'
+      - 'apps/api/src/live-ingestion-validation.ts'
+      - 'apps/api/src/solana-indexer.ts'
+      - 'apps/api/src/solana-evidence.ts'
+      - 'apps/api/migrations/**'
+      - 'apps/api/package.json'
   workflow_dispatch:
 
 permissions:
