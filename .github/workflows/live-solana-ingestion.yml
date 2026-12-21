@@ -1,0 +1,52 @@
+name: Live Solana launch ingestion smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-launch-ingestion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: rugguard_ingestion_smoke
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rugguard_ingestion_smoke"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/rugguard_ingestion_smoke
+      SOLANA_RPC_HTTP_URL: ${{ secrets.SOLANA_RPC_HTTP_URL }}
+      SOLANA_RPC_AUTH_TOKEN: ${{ secrets.SOLANA_RPC_AUTH_TOKEN }}
+      SOLANA_RPC_MIN_INTERVAL_MS: '250'
+      SOLANA_RPC_MAX_RETRIES: '3'
+      LIVE_INGESTION_REPORT_PATH: live-solana-ingestion.json
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm install
+      - name: Replay a recent Pump.fun launch through the production ingestion path
+        run: npm --workspace apps/api exec tsx -- src/live-ingestion-validation.ts
+      - name: Upload live ingestion report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-solana-ingestion-report
+          path: live-solana-ingestion.json
+          if-no-files-found: ignore
+          retention-days: 7
