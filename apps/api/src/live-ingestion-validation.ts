@@ -17,7 +17,10 @@ if (!['localhost', '127.0.0.1', '::1', 'postgres'].includes(databaseHost)) {
 }
 
 const pool = new Pool({ connectionString: databaseUrl });
-const reportPath = process.env.LIVE_INGESTION_REPORT_PATH ?? 'live-solana-ingestion.json';
+const reportPath = resolve(
+  process.env.GITHUB_WORKSPACE ?? process.cwd(),
+  process.env.LIVE_INGESTION_REPORT_PATH ?? 'live-solana-ingestion.json'
+);
 const rpc = new SolanaEvidenceRpc(httpUrl);
 const report: Record<string, unknown> = {
   network: 'solana-mainnet',
